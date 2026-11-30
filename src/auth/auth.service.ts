@@ -210,14 +210,21 @@ export const authService = {
 
   handleSessionExpired: (reason: string) => {
     let friendlyMessage = 'Tu sesión expiró por inactividad.';
+    let isRevoked = false;
     if (reason && reason.includes('SESSION_REVOKED')) {
-      friendlyMessage = 'Tu sesión fue finalizada porque el estado de tu cuenta o tus permisos cambiaron.';
+      isRevoked = true;
+      friendlyMessage =
+        'Tu sesión fue revocada porque tus permisos o el estado de tu cuenta cambiaron. Por favor inicia sesión nuevamente para continuar.';
     } else if (reason && reason.includes('SESSION_ABSOLUTE_EXPIRED')) {
       friendlyMessage = 'Tu sesión alcanzó la duración máxima permitida. Por favor inicia sesión nuevamente.';
     }
 
     authService.logout(friendlyMessage);
-    window.dispatchEvent(new CustomEvent('exportrace:session_expired', { detail: { message: friendlyMessage } }));
+    window.dispatchEvent(
+      new CustomEvent('exportrace:session_expired', {
+        detail: { message: friendlyMessage, code: isRevoked ? 'SESSION_REVOKED' : 'SESSION_EXPIRED' },
+      })
+    );
   },
 
   /**

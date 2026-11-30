@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { PageHeader } from '../../components/layout/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { adminService } from '../../services/adminService';
+import { ApiError } from '../../services/apiClient';
+import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { ModuleItem } from '../../types/admin';
 import {
   Layers,
@@ -19,7 +21,7 @@ interface ModuleManagementPageProps {
 export const ModuleManagementPage: React.FC<ModuleManagementPageProps> = ({ onNavigate }) => {
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; status?: number; code?: string; reqId?: string } | null>(null);
 
   const loadModules = async () => {
     setLoading(true);
@@ -28,7 +30,13 @@ export const ModuleManagementPage: React.FC<ModuleManagementPageProps> = ({ onNa
       const data = await adminService.getModules();
       setModules(data);
     } catch (err: any) {
-      setError(err.message || 'Error al cargar catálogo de módulos');
+      const apiErr = err as ApiError;
+      setError({
+        message: apiErr?.message || 'Error al cargar catálogo de módulos',
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
     } finally {
       setLoading(false);
     }
@@ -61,15 +69,20 @@ export const ModuleManagementPage: React.FC<ModuleManagementPageProps> = ({ onNa
       />
 
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center justify-between shadow-xs">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <Button variant="outline" size="sm" onClick={loadModules}>
-            Reintentar
-          </Button>
-        </div>
+        <IncidentErrorPanel
+          title="Error al cargar el catálogo de módulos"
+          message={error.message}
+          httpStatus={error.status}
+          errorCode={error.code}
+          technicalRequestId={error.reqId}
+          module="ADMINISTRACION"
+          route="/admin/modules"
+          category="ACCESS_CONTROL"
+          actionAttempted="Consultar catálogo de módulos del sistema"
+          onRetry={loadModules}
+          onDismiss={() => setError(null)}
+          onNavigate={onNavigate}
+        />
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

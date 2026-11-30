@@ -27,7 +27,7 @@ interface AdminDashboardPageProps {
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNavigate }) => {
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; status?: number; code?: string; reqId?: string } | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -37,7 +37,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       setData(res);
     } catch (err: any) {
       console.error('Error al cargar dashboard de administración:', err);
-      setError(err.message || 'Error al conectar con la API de administración');
+      setError({
+        message: err?.message || 'Error al conectar con la API de administración',
+        status: err?.status,
+        code: err?.errorCode,
+        reqId: err?.technicalRequestId,
+      });
     } finally {
       setLoading(false);
     }
@@ -81,7 +86,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({ onNaviga
       {error && (
         <IncidentErrorPanel
           title="Error al cargar el Panel Administrativo"
-          message={error}
+          message={error.message}
+          httpStatus={error.status}
+          errorCode={error.code}
+          technicalRequestId={error.reqId}
           module="ADMINISTRACION"
           route="/admin"
           category="ACCESS_CONTROL"

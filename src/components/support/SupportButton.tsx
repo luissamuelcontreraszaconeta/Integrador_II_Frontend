@@ -7,7 +7,7 @@ import {
   LayoutGrid,
   FileClock,
 } from 'lucide-react';
-import { ReportIncidentModal } from './ReportIncidentModal';
+import { ReportIncidentModal, loadSafeIncidentDraft } from './ReportIncidentModal';
 
 interface SupportButtonProps {
   onNavigate?: (path: string) => void;
@@ -15,7 +15,7 @@ interface SupportButtonProps {
 
 export const SupportButton: React.FC<SupportButtonProps> = ({ onNavigate }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [isReportModalOpen, setIsReportModalOpen] = useState(() => Boolean(loadSafeIncidentDraft()));
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -186,6 +186,7 @@ export const SupportButton: React.FC<SupportButtonProps> = ({ onNavigate }) => {
       <ReportIncidentModal
         isOpen={isReportModalOpen}
         onClose={() => setIsReportModalOpen(false)}
+        contextualData={loadSafeIncidentDraft()?.contextualData || null}
         onNavigate={onNavigate}
       />
     </>

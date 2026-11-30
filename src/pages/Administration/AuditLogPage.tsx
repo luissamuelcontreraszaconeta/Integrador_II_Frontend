@@ -3,6 +3,8 @@ import { PageHeader } from '../../components/layout/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { adminService } from '../../services/adminService';
+import { ApiError } from '../../services/apiClient';
+import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { AuditLogItem, PageResponse } from '../../types/admin';
 import {
   History,
@@ -27,7 +29,7 @@ interface AuditLogPageProps {
 export const AuditLogPage: React.FC<AuditLogPageProps> = ({ onNavigate }) => {
   const [data, setData] = useState<PageResponse<AuditLogItem> | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; status?: number; code?: string; reqId?: string } | null>(null);
 
   // Filters
   const [moduleFilter, setModuleFilter] = useState<string>('ALL');
@@ -49,7 +51,13 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({ onNavigate }) => {
       });
       setData(res);
     } catch (err: any) {
-      setError(err.message || 'Error al cargar bitácora de auditoría');
+      const apiErr = err as ApiError;
+      setError({
+        message: apiErr?.message || 'Error al cargar bitácora de auditoría',
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
     } finally {
       setLoading(false);
     }
@@ -84,15 +92,20 @@ export const AuditLogPage: React.FC<AuditLogPageProps> = ({ onNavigate }) => {
       />
 
       {error && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-xs flex items-center justify-between shadow-xs">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <Button variant="outline" size="sm" onClick={loadAuditLogs}>
-            Reintentar
-          </Button>
-        </div>
+        <IncidentErrorPanel
+          title="Error al cargar la bitácora de auditoría"
+          message={error.message}
+          httpStatus={error.status}
+          errorCode={error.code}
+          technicalRequestId={error.reqId}
+          module="AUDITORIA"
+          route="/admin/audit"
+          category="ACCESS_CONTROL"
+          actionAttempted="Consultar bitácora general de auditoría"
+          onRetry={loadAuditLogs}
+          onDismiss={() => setError(null)}
+          onNavigate={onNavigate}
+        />
       )}
 
       {/* Filter and Query Panel */}
