@@ -51,6 +51,58 @@ interface ReportIncidentModalProps {
   contextualData?: ContextualIncidentMetadata | null;
 }
 
+const INCIDENT_DRAFT_STORAGE_KEY = 'exportrace_pending_incident_draft_v1';
+
+interface SafeIncidentDraft {
+  category: IncidentCategory | '';
+  summary: string;
+  description: string;
+  additionalNotes: string;
+  impact: IncidentImpact | '';
+  workContinuity: WorkContinuity | '';
+  relatedLotId: string;
+  isContextualMode: boolean;
+  contextualData?: ContextualIncidentMetadata | null;
+  savedAt: string;
+}
+
+function saveSafeIncidentDraft(draft: SafeIncidentDraft): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(INCIDENT_DRAFT_STORAGE_KEY, JSON.stringify(draft));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadSafeIncidentDraft(): SafeIncidentDraft | null {
+  try {
+    if (typeof sessionStorage === 'undefined') return null;
+    const raw = sessionStorage.getItem(INCIDENT_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SafeIncidentDraft;
+    // Expire draft after 30 minutes for security
+    if (parsed.savedAt && Date.now() - new Date(parsed.savedAt).getTime() > 30 * 60 * 1000) {
+      sessionStorage.removeItem(INCIDENT_DRAFT_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSafeIncidentDraft(): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(INCIDENT_DRAFT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 type FormSubmitState = 'IDLE' | 'SUBMITTING' | 'SUCCESS' | 'ERROR' | 'BACKEND_DOWN';
 
 interface FieldValidationErrors {
@@ -263,6 +315,18 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
       setCopiedTechDetails(false);
       isSubmittingRef.current = false;
 
+      const restoredDraft = loadSafeIncidentDraft();
+      if (restoredDraft) {
+        setCategory(restoredDraft.category || initialCategory || '');
+        setSummary(restoredDraft.summary || '');
+        setDescription(restoredDraft.description || '');
+        setAdditionalNotes(restoredDraft.additionalNotes || '');
+        setImpact(restoredDraft.impact || '');
+        setWorkContinuity(restoredDraft.workContinuity || '');
+        setRelatedLotId(restoredDraft.relatedLotId || '');
+        return;
+      }
+
       if (contextualData) {
         const currentRoute =
           contextualData.route || (typeof window !== 'undefined' ? window.location.pathname : '/dashboard');
@@ -467,7 +531,22 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
     };
 
     try {
+      // Persist safe draft in sessionStorage (no tokens/passwords) before calling API in case session was revoked
+      saveSafeIncidentDraft({
+        category,
+        summary: summary.trim(),
+        description: description.trim(),
+        additionalNotes: additionalNotes.trim(),
+        impact,
+        workContinuity,
+        relatedLotId,
+        isContextualMode,
+        contextualData: contextualData || null,
+        savedAt: new Date().toISOString(),
+      });
+
       const created = await incidentService.createIncident(payload, attachmentFile);
+      clearSafeIncidentDraft();
       setCreatedIncident(created);
       setSubmitState('SUCCESS');
       if (onSuccess) {
@@ -1132,7 +1211,10 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
               type="button"
               variant="secondary"
               disabled={submitState === 'SUBMITTING'}
-              onClick={onClose}
+              onClick={() => {
+                clearSafeIncidentDraft();
+                onClose();
+              }}
             >
               Cancelar
             </Button>

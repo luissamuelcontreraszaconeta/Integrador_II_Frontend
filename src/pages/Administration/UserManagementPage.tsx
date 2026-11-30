@@ -32,7 +32,7 @@ interface UserManagementPageProps {
 export const UserManagementPage: React.FC<UserManagementPageProps> = ({ onNavigate }) => {
   const [users, setUsers] = useState<UserAdmin[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; action: string; status?: number; code?: string; reqId?: string } | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Filters
@@ -75,7 +75,13 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({ onNaviga
       const data = await adminService.getUsers(search, roleFilter, statusFilter);
       setUsers(data);
     } catch (err: any) {
-      setError(err.message || 'Error al cargar usuarios');
+      setError({
+        message: err?.message || 'Error al cargar usuarios',
+        action: 'Consultar listado de usuarios en administración',
+        status: err?.status,
+        code: err?.errorCode,
+        reqId: err?.technicalRequestId,
+      });
     } finally {
       setLoading(false);
     }
@@ -109,7 +115,14 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({ onNaviga
       setTimeout(() => setSuccessMessage(null), 4000);
       loadUsers();
     } catch (err: any) {
-      setError(err.message || 'Error al crear usuario');
+      setCreateModalOpen(false);
+      setError({
+        message: err?.message || 'Error al crear usuario',
+        action: `Crear nueva cuenta de usuario (${createForm.email})`,
+        status: err?.status,
+        code: err?.errorCode,
+        reqId: err?.technicalRequestId,
+      });
     } finally {
       setActionLoading(false);
     }
@@ -139,7 +152,14 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({ onNaviga
       setTimeout(() => setSuccessMessage(null), 4000);
       loadUsers();
     } catch (err: any) {
-      setError(err.message || 'Error al actualizar usuario');
+      setEditModalOpen(false);
+      setError({
+        message: err?.message || 'Error al actualizar usuario',
+        action: `Actualizar datos o rol del usuario ${selectedUser.email}`,
+        status: err?.status,
+        code: err?.errorCode,
+        reqId: err?.technicalRequestId,
+      });
     } finally {
       setActionLoading(false);
     }
@@ -164,7 +184,14 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({ onNaviga
       setTimeout(() => setSuccessMessage(null), 4000);
       loadUsers();
     } catch (err: any) {
-      setError(err.message || 'Error al cambiar estado de la cuenta');
+      setStatusModalOpen(false);
+      setError({
+        message: err?.message || 'Error al cambiar estado de la cuenta',
+        action: `${selectedUser.activo ? 'Desactivar' : 'Activar'} cuenta de ${selectedUser.email}`,
+        status: err?.status,
+        code: err?.errorCode,
+        reqId: err?.technicalRequestId,
+      });
     } finally {
       setActionLoading(false);
     }
@@ -189,7 +216,14 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({ onNaviga
       );
       loadUsers();
     } catch (err: any) {
-      setError(err.message || 'Error al restablecer contraseña');
+      setResetPassModalOpen(false);
+      setError({
+        message: err?.message || 'Error al restablecer contraseña',
+        action: `Restablecer contraseña de ${selectedUser.email}`,
+        status: err?.status,
+        code: err?.errorCode,
+        reqId: err?.technicalRequestId,
+      });
     } finally {
       setActionLoading(false);
     }
@@ -238,11 +272,14 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({ onNaviga
       {error && (
         <IncidentErrorPanel
           title="Error en Gestión de Usuarios"
-          message={error}
+          message={error.message}
+          httpStatus={error.status}
+          errorCode={error.code}
+          technicalRequestId={error.reqId}
           module="USUARIOS"
           route="/admin/users"
           category="ACCESS_CONTROL"
-          actionAttempted="Consultar o modificar cuenta de usuario en administración"
+          actionAttempted={error.action}
           onRetry={loadUsers}
           onDismiss={() => setError(null)}
           onNavigate={onNavigate}
@@ -397,35 +434,39 @@ export const UserManagementPage: React.FC<UserManagementPageProps> = ({ onNaviga
                         >
                           Detalle
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => openEditModal(user)}
-                          title="Editar Datos del Usuario"
-                          icon={<Edit className="w-3.5 h-3.5" />}
-                        >
-                          Editar
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => openResetPassModal(user)}
-                          title="Restablecer Contraseña"
-                          icon={<KeyRound className="w-3.5 h-3.5 text-amber-600" />}
-                        />
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => openStatusModal(user)}
-                          title={user.activo ? 'Desactivar Cuenta' : 'Activar Cuenta'}
-                          icon={
-                            user.activo ? (
-                              <UserX className="w-3.5 h-3.5 text-rose-600" />
-                            ) : (
-                              <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
-                            )
-                          }
-                        />
+                        {user.rol !== 'SUPERADMIN' && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openEditModal(user)}
+                              title="Editar Datos del Usuario"
+                              icon={<Edit className="w-3.5 h-3.5" />}
+                            >
+                              Editar
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openResetPassModal(user)}
+                              title="Restablecer Contraseña"
+                              icon={<KeyRound className="w-3.5 h-3.5 text-amber-600" />}
+                            />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openStatusModal(user)}
+                              title={user.activo ? 'Desactivar Cuenta' : 'Activar Cuenta'}
+                              icon={
+                                user.activo ? (
+                                  <UserX className="w-3.5 h-3.5 text-rose-600" />
+                                ) : (
+                                  <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                                )
+                              }
+                            />
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

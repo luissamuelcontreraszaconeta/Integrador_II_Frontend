@@ -307,7 +307,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
             <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900">
               Inspección Organoléptica QA
             </h3>
-            {(currentRole === 'ADMINISTRADOR' || currentRole === 'QA') && (
+            {(currentRole === 'SUPERADMIN' || currentRole === 'QA') && (
               <Button
                 variant="teal"
                 size="sm"
@@ -368,7 +368,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
           <ColdChainGraph logs={lot.coldChainLogs} />
 
           {/* Manual Temperature Entry Form */}
-          {(currentRole === 'ADMINISTRADOR' || currentRole === 'QA') && (
+          {(currentRole === 'SUPERADMIN' || currentRole === 'QA') && (
             <form onSubmit={handleAddTempLog} className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-[#0F6CBD]">
                 + Registro Manual de Temperatura (°C)
@@ -435,7 +435,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
       {activeTab === 'CERTIFICACION' && (
         <div className="space-y-6">
           <ExpedienteDigitalView lot={lot} certificate={certificate} />
-          {!certificate && (currentRole === 'ADMINISTRADOR' || currentRole === 'LOGISTICA') && (
+          {!certificate && (currentRole === 'SUPERADMIN' || currentRole === 'LOGISTICA') && (
             <div className="text-center p-6 bg-white border border-slate-200 rounded-xl shadow-sm">
               <Button variant="teal" size="lg" onClick={handleStartCert} icon={<Award className="w-5 h-5" />}>
                 Iniciar Trámite de Certificación SANIPES

@@ -1,132 +1,331 @@
-# ExporTrace — Documentación Técnica del Frontend (Client Web)
+# ExporTrace — Frontend Web Client (React 19 + TypeScript 6 + Vite 8)
 
-Este directorio contiene el código fuente de la interfaz de usuario (Frontend) de **ExporTrace**, una aplicación web SPA (*Single Page Application*) desarrollada con **React 19**, **TypeScript** y **Vite**.
-
----
-
-## 🛠️ 1. Tecnologías Utilizadas
-
-Las tecnologías e insumos utilizados en este proyecto han sido verificados directamente contra la configuración activa de `package.json`:
-
-| Tecnología / Librería | Versión | Propósito en el Proyecto |
-| :--- | :--- | :--- |
-| **React** | `19.2.8` | Librería principal para la creación de interfaces de usuario declarativas y componentes reactivos. |
-| **TypeScript** | `6.0.2` | Lenguaje de programación con tipado estático seguro para modelos e interfaces del sistema. |
-| **Vite** | `8.2.2` | Herramienta de compilación y servidor de desarrollo ultrarrápido HMR. |
-| **Tailwind CSS** | `4.3.3` | Framework CSS utilitario para el diseño visual responsive de grado empresarial. |
-| **Lucide React** | `1.38.0` | Colección de íconos vectoriales UI para tableros y navegación. |
-| **Recharts** | `3.10.1` | Librería de gráficos interactivos utilizada para visualización de métricas, plantas y cadena de frío. |
-| **qrcode.react** | `4.2.0` | Generación de códigos QR vectoriales estándar y escaneables para trazabilidad de lotes. |
+[![ExporTrace CI](https://github.com/luissamuelcontreraszaconeta/Integrador_II_Frontend/actions/workflows/ci.yml/badge.svg)](https://github.com/luissamuelcontreraszaconeta/Integrador_II_Frontend/actions/workflows/ci.yml)
 
 ---
 
-## 🏗️ 2. Arquitectura del Frontend
+## 1. Descripción y Propósito de la Aplicación
 
-El proyecto está estructurado bajo principios de modularidad y separación de responsabilidades en el directorio `src/`:
+El frontend de **ExporTrace** es una aplicación web empresarial tipo **SPA (*Single Page Application*)** construida con **React 19**, **TypeScript 6** y **Vite 8** que provee la interfaz operativa, ejecutiva y de gobierno para el sistema de trazabilidad hidrobiológica y certificación sanitaria de exportación.
+
+Su propósito es ofrecer experiencias adaptadas por rol para:
+- **Operaciones y Planta (`PRODUCCION`)**: Registro de lotes hidrobiológicos, carga de documentos PDF versionados (con hash SHA-256) y seguimiento del ciclo de vida del lote.
+- **Calidad y Cadena de Frío (`QA`)**: Inspecciones y reinspecciones organolépticas (`QualityTrac`), carga de evidencias fotográficas verificables por SHA-256, monitoreo térmico de cámaras frigoríficas y resolución de incidentes de cadena de frío.
+- **Logística y Comercio Exterior (`LOGISTICA`)**: Gestión de expedientes de certificación sanitaria ante **SANIPES** (`LogisTrac Comex`), programación de embarques, DUA, precintos y autorización de despacho internacional.
+- **Supervisión Ejecutiva (`GERENCIA`)**: Tablero gerencial con KPIs consolidados, gráficas de rendimiento y consulta de auditoría.
+- **Administración Empresarial (`ADMINISTRADOR`) y Gobierno Técnico (`SUPERADMIN`)**: Gestión de usuarios, matriz RBAC de 6 roles y 23 permisos (`65` asignaciones iniciales), políticas dinámicas de sesión, monitoreo y revocación de sesiones en vivo y bitácora inmutable de auditoría (`audit_logs`).
+- **Centro de Soporte ITIL v4 Transversal (Todos los Roles)**: Reporte manual y contextual de incidencias (con cálculo automático de prioridad `P1`–`P4` y previsualización de SLA), gestión segura de borradores en `sessionStorage` y catálogo de 6 solicitudes de servicio (`SR-INF-01`..`04`, `SR-ACC-01`..`02`) sincronizadas con **Jira Service Management Cloud** a través del backend.
+- **Verificación Pública QR (`/verificar/:token`)**: Portal público sin autenticación para validar la autenticidad y trazabilidad sanitaria de un lote escaneando su código QR.
+
+---
+
+## 2. Stack Tecnológico y Versiones Reales
+
+Todas las versiones han sido verificadas directamente contra [`package.json`](./package.json) y [`.github/workflows/ci.yml`](./.github/workflows/ci.yml):
+
+| Tecnología / Librería | Paquete npm | Versión Real | Propósito en el Frontend |
+| :--- | :--- | :--- | :--- |
+| **React & React DOM** | `react`, `react-dom` | `^19.2.8` | Renderizado declarativo de componentes, hooks y contextos (`AuthContext`, `LotContext`). |
+| **TypeScript** | `typescript` | `~6.0.2` | Tipado estático estricto (`tsc -b`) para DTOs, contratos REST, roles, permisos e incidencias. |
+| **Vite** | `vite`, `@vitejs/plugin-react` | `^8.2.2` / `^6.1.0` | Servidor de desarrollo HMR y empaquetador de producción optimizado (`dist/`). |
+| **Tailwind CSS** | `tailwindcss`, `@tailwindcss/vite` | `^4.3.3` | Diseño visual corporativo responsive, temas oscuros/claros y estados semánticos. |
+| **Lucide React** | `lucide-react` | `^1.38.0` | Iconografía vectorial para navegación, alertas, trazabilidad y mesa de ayuda. |
+| **Recharts** | `recharts` | `^3.10.1` | Gráficos interactivos de perfiles térmicos de cadena de frío y métricas ejecutivas. |
+| **QRCode React** | `qrcode.react` | `^4.2.0` | Generación vectorial (`QRCodeSVG`) de etiquetas QR de trazabilidad por lote. |
+| **Oxlint** | `oxlint` | `^1.79.0` | Linter estático de alto rendimiento para TypeScript/React. |
+| **Node.js (CI)** | Runtime en GitHub Actions | `24` | Entorno de instalación reproducible (`npm ci`) y compilación en CI. |
+
+---
+
+## 3. Arquitectura y Comunicación con el Backend
+
+El frontend se comunica exclusivamente con la **API REST del Backend Spring Boot** (`VITE_API_BASE_URL`). **Nunca** almacena ni utiliza credenciales de base de datos (MySQL / PostgreSQL / SQLite) ni API Tokens de Jira Service Management.
+
+```mermaid
+flowchart LR
+    subgraph Browser["Navegador del Usuario (React 19 SPA)"]
+        UI["Vistas por Rol & Modales\n(App.tsx / ReportIncidentModal)"]
+        CTX["Contextos & Guardias\n(AuthContext / LotContext / roleGuard / SessionManager)"]
+        API["Cliente HTTP Centralizado\n(apiClient.ts + auth.service.ts)"]
+        STORE["Almacenamiento del Navegador\nlocalStorage (JWT, sesión, política)\nsessionStorage (borrador de incidencia 30m)"]
+    end
+
+    subgraph RenderBackend["ExporTrace Backend (Spring Boot 3.2.5)"]
+        REST["REST API (/api/**)\nJwtAuthFilter & RBAC"]
+    end
+
+    subgraph ExternalServices["Servicios Conectados vía Backend"]
+        MYSQL[("MySQL 8.0.46\nSmarterASP.NET")]
+        JIRA["Jira Service Management Cloud\n(Proyecto EXT)"]
+    end
+
+    UI --> CTX --> API
+    API <--> STORE
+    API -->|"HTTPS + Authorization: Bearer <JWT>\ncredentials: 'include' (Refresh Cookie)"| REST
+    REST --> MYSQL
+    REST --> JIRA
+```
+
+### Principios de Comunicación (`src/services/apiConfig.ts` y `src/services/apiClient.ts`)
+- **Normalización de URL Base**: [`apiConfig.ts`](./src/services/apiConfig.ts) normaliza `VITE_API_BASE_URL` para que siempre termine en `/api` sin duplicar barras (`/`), y deriva `BACKEND_ROOT_URL` y `PUBLIC_APP_URL`.
+- **Inyección Automática de JWT y Credenciales**: [`apiClient.ts`](./src/services/apiClient.ts) adjunta automáticamente `Authorization: Bearer <token>` y `credentials: 'include'`, detectando si el cuerpo es `FormData` (subida multipart de PDFs, evidencias QA o adjuntos de incidencias) o `application/json`.
+- **Trazabilidad Técnica de Errores**: Cada error capturado por `apiClient.ts` construye un objeto tipado `ApiError` con `status`, `errorCode`, `technicalRequestId` (extraído de `X-Request-Id`, `X-Correlation-Id` o `correlationId` del backend), `fieldErrors` y `isNetworkError`.
+
+---
+
+## 4. Estructura de Directorios
 
 ```text
 exportrace-ica-frontend/
-├── public/                    # Recursos estáticos servidos directamente
+├── .github/workflows/
+│   └── ci.yml                                  # Pipeline GitHub Actions (Node 24, npm ci, tsc -b && vite build)
+├── docs/                                       # Documentación funcional, RBAC, arquitectura de incidencias y matrices
+├── public/                                     # Activos estáticos públicos
 ├── src/
-│   ├── auth/                  # Servicio de autenticación, tipos y guardias RBAC / SuperAdmin
-│   ├── components/            # Componentes reutilizables de UI, Lotes y Notificaciones
-│   │   ├── layout/            # AppLayout, Header, Sidebar, PageHeader
-│   │   ├── lots/              # LotTimeline, ColdChainGraph, TraceabilityQRCode, QRCodeModal
-│   │   ├── notifications/     # NotificationBell (campana con badge y popover)
-│   │   └── ui/                # Componentes base: Button, Input, Modal, StatusBadge, StatsCard
-│   ├── layouts/               # Layouts específicos (SuperAdminLayout)
-│   ├── pages/                 # Vistas principales del sistema según perfil empresarial
-│   │   ├── Administration/    # Administración general de usuarios y roles
-│   │   ├── Dashboard/         # Tablero principal adaptable por rol
-│   │   ├── Login/             # Pantalla de inicio de sesión
-│   │   ├── Logistics/         # Vistas de Logística, SANIPES y Despachos
-│   │   ├── Lots/              # Registro y detalle de lotes
-│   │   ├── Management/        # Vista de Gerencia Ejecutiva e Indicadores
-│   │   ├── Notifications/     # Centro de Notificaciones en vivo
-│   │   ├── Public/            # Verificación Pública de Trazabilidad QR (/verificar/:token)
-│   │   ├── Quality/           # Inspección organoléptica y evidencia fotográfica
-│   │   └── SuperAdmin/        # Dashboard interactivo, gobierno de usuarios, RBAC y auditoría
-│   ├── services/              # Clientes de API REST (apiClient, superAdminService, etc.)
-│   └── types/                 # Definiciones de tipos TypeScript
-├── .env.example               # Plantilla de variables de entorno
-├── package.json               # Configuración de dependencias y scripts
-└── vite.config.ts             # Configuración del empaquetador Vite
+│   ├── auth/
+│   │   ├── auth.guard.ts                       # Verificación de sesión autenticada activa
+│   │   ├── auth.service.ts                     # Login, refresh token con cola de suscriptores, keep-alive, logout y ruteo por rol
+│   │   ├── auth.types.ts                       # Tipos UserRole, AuthUser, SessionPolicy, LoginResponse
+│   │   └── role.guard.ts                       # Autorización de rutas y permisos granulares en cliente
+│   ├── components/
+│   │   ├── auth/
+│   │   │   └── SessionManager.tsx              # Monitoreo de inactividad, preaviso de expiración y escucha de SESSION_REVOKED
+│   │   ├── layout/                             # AppLayout, Header, Sidebar (navegación filtrada por permisos), PageHeader
+│   │   ├── lots/                               # LotTimeline, ColdChainGraph, TraceabilityQRCode, QRCodeModal
+│   │   ├── notifications/                      # NotificationBell (contador en vivo y bandeja desplegable)
+│   │   ├── support/
+│   │   │   ├── IncidentPriorityBadge.tsx       # Badge visual para prioridades P1_CRITICAL..P4_LOW
+│   │   │   ├── IncidentStatusBadge.tsx         # Badge de estados de incidencia y sincronización Jira
+│   │   │   ├── ReportIncidentModal.tsx         # Modal guiado ITIL (manual y contextual), borrador seguro y previsualización SLA
+│   │   │   └── SupportButton.tsx               # Botón flotante/acceso rápido al Centro de Soporte
+│   │   └── ui/                                 # Button, Input, Modal, AlertCard, StatusBadge, StatsCard
+│   ├── context/
+│   │   ├── AuthContext.tsx                     # Estado reactivo del usuario autenticado, rol y permisos
+│   │   └── LotContext.tsx                      # Estado y operaciones de lotes sincronizadas con el backend
+│   ├── layouts/
+│   │   └── SuperAdminLayout.tsx                # Layout dedicado de gobierno técnico para SUPERADMIN
+│   ├── pages/
+│   │   ├── Administration/                     # AdminDashboardPage, UserManagementPage, UserDetailPage, RoleManagementPage, ModuleManagementPage, AuditLogPage
+│   │   ├── Dashboard/                          # DashboardPage adaptable por rol
+│   │   ├── Login/                              # LoginPage (con banner informativo de expiración o revocación de sesión)
+│   │   ├── Logistics/                          # LogisTracDashboardPage, CertificationTrackerPage, DispatchPage
+│   │   ├── Lots/                               # LotsListPage, RegisterLotPage, LotDetailPage
+│   │   ├── Management/                         # ManagementDashboardPage (KPIs ejecutivos)
+│   │   ├── Notifications/                      # NotificationsPage
+│   │   ├── Public/                             # PublicTraceabilityPage (/verificar/:token)
+│   │   ├── Quality/                            # QualityDashboardPage, InspectionFormPage, ColdChainPage
+│   │   ├── SuperAdmin/                         # Consola exclusiva SUPERADMIN (Dashboard, Users, Roles, Modules, Audit, Security, Settings)
+│   │   ├── Support/                            # SupportCenterPage, ServiceCatalogPage, MyIncidentsPage, IncidentDetailPage, MyServiceRequestsPage, ServiceRequestDetailPage
+│   │   └── Unauthorized/                       # UnauthorizedPage
+│   ├── services/                               # apiConfig, apiClient, adminService, superAdminService, incidentService, serviceRequestService, notificationService, etc.
+│   ├── types/                                  # Contratos TypeScript (incident.ts, serviceRequest.ts, lot.ts, admin.ts)
+│   ├── App.tsx                                 # Enrutador SPA principal y protección RBAC por ruta
+│   └── main.tsx                                # Punto de entrada React 19
+├── .env.example                                # Plantilla de variables de entorno Vite sin secretos
+├── package.json                                # Dependencias y scripts npm
+├── render.yaml                                 # Especificación declarativa Render Static Site (rewrite /* -> /index.html)
+├── tsconfig.json                               # Configuración TypeScript 6
+└── vite.config.ts                              # Configuración Vite 8
 ```
 
 ---
 
-## 🔑 3. Credenciales de Prueba para Iniciar Sesión
+## 5. Requisitos de Instalación
 
-| Rol Empresarial | Correo Electrónico | Contraseña | Comportamiento en Frontend |
-| :--- | :--- | :--- | :--- |
-| **Super Administrador** | `superadmin@exportrace.pe` | `SuperAdmin2026!` | Panel de SuperAdmin, gobierno RBAC y auditoría global |
-| **Administrador** | `admin@exportrace.pe` | `Admin123` | Administración corporativa y gestión de usuarios |
-| **Producción** | `produccion@exportrace.pe` | `Prod123` | Registro y seguimiento de lotes pesqueros |
-| **QA / Calidad** | `qa@exportrace.pe` | `QA123` | Calidad organoléptica, fotos y cadena de frío |
-| **Logística & Comex** | `logistica@exportrace.pe` | `Log123` | Expediente SANIPES, DUA y despachos |
-| **Gerencia** | `gerencia@exportrace.pe` | `Ger123` | KPIs consolidados y supervisión gerencial |
+- **Node.js 20.19+ o 22+ / 24 LTS** (verificado en CI con **Node.js 24**).
+- **npm 10+**.
+- Instancia del **Backend de ExporTrace** en ejecución (`http://localhost:8080/api` en local o URL de Render).
 
 ---
 
-## ⚙️ 4. Variables de Entorno (.env.example)
-
-```properties
-# URL base de la API REST del backend
-# En desarrollo local: http://localhost:8080/api
-# En producción (Render): https://exportrace-backend.onrender.com/api
-VITE_API_BASE_URL=http://localhost:8080/api
-
-# URL base pública del frontend para códigos QR de trazabilidad
-# En desarrollo local: http://localhost:5173
-# En producción (Render): https://exportrace-frontend.onrender.com
-VITE_PUBLIC_APP_URL=http://localhost:5173
-```
-
----
-
-## 🚀 5. Ejecución en Desarrollo Local
+## 6. Comandos de Instalación, Ejecución, Typecheck y Build
 
 ```bash
-# 1. Instalar dependencias
+# 1. Instalar dependencias (desarrollo local)
 npm install
 
-# 2. Iniciar el servidor de desarrollo Vite (Puerto 5173)
+# 2. Instalación limpia y reproducible (utilizada en GitHub Actions CI y Render)
+npm ci
+
+# 3. Iniciar servidor de desarrollo Vite con HMR en http://localhost:5173
 npm run dev
+
+# 4. Ejecutar verificación estricta de tipos TypeScript (tsc -b) y compilar bundle de producción en dist/
+npm run build
+
+# 5. Ejecutar linter estático (Oxlint)
+npm run lint
+
+# 6. Previsualizar localmente el bundle de producción compilado
+npm run preview
 ```
 
-El cliente estará disponible en: **`http://localhost:5173/`**
+---
+
+## 7. Variables de Entorno Reales Utilizadas por Vite
+
+Definidas en [`.env.example`](./.env.example) y consumidas exclusivamente en [`src/services/apiConfig.ts`](./src/services/apiConfig.ts):
+
+| Variable | Valor Local por Defecto | Valor en Render (`exportrace-frontend`) | Propósito |
+| :--- | :--- | :--- | :--- |
+| `VITE_API_BASE_URL` | `http://localhost:8080/api` | `https://exportrace-backend.onrender.com/api` | URL base de la API REST del backend Spring Boot. |
+| `VITE_PUBLIC_APP_URL` | `http://localhost:5173` | `https://exportrace-frontend.onrender.com` | Dominio público base codificado dentro de los códigos QR de trazabilidad (`/verificar/${qrToken}`). |
+| `VITE_JIRA_PORTAL_URL` | `https://utp-team-f25gkbq9.atlassian.net/servicedesk/customer/portal/2` | `https://utp-team-f25gkbq9.atlassian.net/servicedesk/customer/portal/2` | Enlace público de contingencia al Portal de Soporte de Jira Service Management si el backend estuviera inaccesible. |
+
+> **Regla de Seguridad**: Ninguna variable `VITE_*` contiene secretos, tokens ni credenciales. Toda comunicación autenticada con Jira Service Management o con MySQL ocurre exclusivamente en el servidor backend.
 
 ---
 
-## 🌐 6. Despliegue en Render como Static Site
+## 8. Módulos Funcionales y Navegación por Roles
 
-El frontend de ExporTrace está optimizado para desplegarse como un **Static Site** de alto rendimiento en Render (sin requerir Docker en el frontend).
+Al autenticarse, `authService.getInitialRouteByRole(role)` redirige a cada perfil a su panel principal y [`Sidebar.tsx`](./src/components/layout/Sidebar.tsx) + [`role.guard.ts`](./src/auth/role.guard.ts) habilitan las vistas según el rol, sus permisos granulares (`permissions`) y excepciones de módulo:
 
-### 6.1 Parámetros de Configuración en Render:
-
-1. Crear un **New Static Site** en Render y conectar el repositorio: `https://github.com/luissamuelcontreraszaconeta/Integrador_II_Frontend`.
-2. Completar los campos:
-   * **Name**: `exportrace-frontend`
-   * **Branch**: `main`
-   * **Root Directory**: *(dejar en blanco)*
-   * **Build Command**: `npm ci && npm run build`
-   * **Publish Directory**: `dist`
-3. Configurar las **Environment Variables**:
-   * `VITE_API_BASE_URL`: `https://exportrace-backend.onrender.com/api`
-   * `VITE_PUBLIC_APP_URL`: `https://exportrace-frontend.onrender.com` *(o la URL asignada por Render)*
-4. Configurar la **Regla de Redirección SPA (Redirects / Rewrites)**:
-   * **Source**: `/*`
-   * **Destination**: `/index.html`
-   * **Action**: `Rewrite` (200)
-
-> [!NOTE]
-> La regla Rewrite es indispensable para que las rutas SPA de React Router (`/dashboard`, `/quality`, `/notifications`, `/verificar/:token`, `/superadmin/users`) funcionen correctamente al recargar la página (F5) o ingresar mediante enlaces directos sin arrojar error 404.
+| Rol Empresarial | Ruta Inicial post-Login | Módulos y Vistas Habilitadas en el Frontend |
+| :--- | :--- | :--- |
+| **`SUPERADMIN`** | `/superadmin` | Consola dedicada `SuperAdminLayout` (`/superadmin`, `/superadmin/users`, `/superadmin/roles`, `/superadmin/modules`, `/superadmin/audit`, `/superadmin/security`, `/superadmin/settings`) + acceso total a módulos operativos y Centro de Soporte (`/support/**`). |
+| **`ADMINISTRADOR`** | `/dashboard/admin` | Panel Administrativo (`/admin`, `/dashboard/admin`), Gestión de Usuarios (`/admin/users`), Matriz de Roles (`/admin/roles` con sus 16 permisos asignados), Módulos (`/admin/modules`), Auditoría (`/admin/audit`), consulta transversal de Lotes/QA/Frío/Logística/Certificación/Despacho/Gerencia y Centro de Soporte (`/support/**`). |
+| **`PRODUCCION`** | `/dashboard/operations` | Panel de Operaciones, Registro y edición de Lotes (`/lots`, `/lots/new`, `/lots/:id`), carga de documentos PDF del lote, consulta QA y Centro de Soporte (`/support/**`). |
+| **`QA`** | `/dashboard/qa` | Panel `QualityTrac` (`/quality`, `/quality/inspect/:id`), carga y verificación SHA-256 de evidencias fotográficas, Monitoreo de Cadena de Frío (`/quality/coldchain`), consulta de Lotes/Certificación y Centro de Soporte (`/support/**`). |
+| **`LOGISTICA`** | `/dashboard/logistics` | Panel `LogisTrac Comex` (`/logistics`), Certificación Sanitaria SANIPES (`/certification`), Autorización de Despacho (`/dispatch`), consulta de Lotes/Cadena de Frío y Centro de Soporte (`/support/**`). |
+| **`GERENCIA`** | `/dashboard/management` | Dashboard Ejecutivo (`/management`, `/dashboard/management`), Auditoría (`/admin/audit`), consulta transversal de Lotes/QA/Frío/Logística/Certificación/Despacho y Centro de Soporte (`/support/**`). |
+| **Público (Sin login)** | `/verificar/:token` | Portal Público de Verificación QR de Trazabilidad (`PublicTraceabilityPage`). |
 
 ---
 
-## 📱 7. Módulo de Verificación Pública QR
+## 9. Autenticación y Autorización
 
-El sistema genera códigos QR estándares mediante `qrcode.react` (`QRCodeSVG`, nivel de corrección H):
-- **URL Codificada en el QR**: `${VITE_PUBLIC_APP_URL}/verificar/${qrToken}`
-- **Ruta Pública**: `/verificar/:token` (abierta al público sin requerir JWT).
-- Al escanear el QR con cualquier teléfono inteligente, el usuario accede a la ficha pública de trazabilidad del lote.
+1. **Inicio de Sesión (`authService.login`)**: Envía credenciales a `POST /api/auth/login` con `credentials: 'include'`. Almacena el JWT (`exportrace_jwt_token`), el token de refresco (`exportrace_refresh_token`), el identificador de sesión (`exportrace_session_id`), la política dinámica del rol (`exportrace_session_policy`) y el perfil con sus permisos efectivos (`exportrace_auth_user`).
+2. **Guardias de Ruta y Acción (`authGuard` y `roleGuard`)**:
+   - Si el usuario no está autenticado e intenta acceder a una ruta protegida, se muestra `LoginPage` (o `SuperAdminLoginPage` para `/superadmin/**`), conservando la ruta profunda solicitada si tras iniciar sesión cuenta con permisos para ella.
+   - En las vistas de administración (`UserManagementPage`, `UserDetailPage`, `RoleManagementPage`), los controles de interfaz respetan el alcance jerárquico (`BR-01`): `ADMINISTRADOR` no puede editar ni desactivar el rol `SUPERADMIN`, no puede marcar permisos fuera de su propio alcance de 16 permisos y no puede crear ni modificar cuentas `SUPERADMIN`.
+3. **Gestor Activo de Sesión (`SessionManager.tsx`)**: Monitorea la actividad del usuario en el navegador, envía pulsos `POST /api/auth/keep-alive` cuando hay actividad real, muestra una alerta preventiva antes de que venza el `idleTimeoutMinutes` del rol y cierra la sesión automáticamente si se alcanza la inactividad máxima.
+
+---
+
+## 10. Manejo Diferenciado de `JWT_EXPIRED` y `SESSION_REVOKED` (`BR-01`)
+
+El cliente HTTP ([`src/services/apiClient.ts`](./src/services/apiClient.ts)) y el servicio de autenticación ([`src/auth/auth.service.ts`](./src/auth/auth.service.ts)) diferencian estrictamente entre la expiración temporal del JWT y la revocación definitiva de una sesión:
+
+```mermaid
+sequenceDiagram
+    participant UI as Componente React
+    participant Client as apiClient.ts
+    participant Auth as auth.service.ts
+    participant API as Backend Spring Boot
+
+    UI->>Client: apiRequest("/api/...")
+    Client->>API: HTTP Request + Bearer <JWT>
+    API-->>Client: HTTP 401 Unauthorized { errorCode, message }
+
+    alt errorCode === "SESSION_REVOKED"
+        Note over Client,Auth: Sesión revocada por cambio de permisos, rol, estado o logout administrativo
+        Client->>Auth: handleSessionExpired("SESSION_REVOKED")
+        Auth->>Auth: Limpia localStorage y NO invoca /api/auth/refresh
+        Auth-->>UI: Evento "exportrace:session_expired" (code: SESSION_REVOKED)
+        UI-->>UI: Redirección inmediata a Login con aviso de revocación
+    else errorCode === "JWT_EXPIRED" (u otro 401 recuperable)
+        Note over Client,Auth: Expiración temporal del access token con sesión activa
+        Client->>Auth: refreshToken() -> POST /api/auth/refresh
+        alt Refresh exitoso (200 OK)
+            API-->>Auth: Nuevo JWT + Refresh Token
+            Auth-->>Client: Nuevo JWT
+            Client->>API: Reintenta petición original transparente
+            API-->>UI: HTTP 200 OK
+        else Refresh rechazado (401 SESSION_REVOKED / SESSION_EXPIRED)
+            API-->>Auth: HTTP 401
+            Auth->>Auth: handleSessionExpired(reason)
+            UI-->>UI: Redirección a Login solicitando nueva autenticación
+        end
+    end
+```
+
+---
+
+## 11. Reporte Manual y Contextual de Incidencias (`INC-BUG-01`)
+
+El componente [`ReportIncidentModal.tsx`](./src/components/support/ReportIncidentModal.tsx) permite reportar incidencias desde cualquier vista del sistema en dos modalidades:
+
+1. **Modo Manual**: Accesible desde el botón de soporte (`SupportButton.tsx`) en la barra superior/lateral o desde el Centro de Soporte (`/support`). El usuario selecciona la categoría, describe la incidencia, elige el nivel de **Impacto** (`HIGH`, `MEDIUM`, `LOW`), responde la pregunta guiada **`¿Puedes continuar con tu trabajo?`** (`NO_PUEDE_CONTINUAR`, `CONTINUA_PARCIALMENTE`, `PUEDE_CONTINUAR`), visualiza en tiempo real la prioridad ITIL calculada (`P1`–`P4`) junto con sus objetivos estimados de SLA (`15m/2h`, `30m/4h`, `2h/8h`, `4h/24h`), y opcionalmente adjunta un archivo de evidencia (`PNG`, `JPG`, `WEBP`, `PDF`, `TXT` o `LOG`, hasta `10 MB`) o asocia un lote.
+2. **Modo Contextual (`isContextualMode`)**: Cuando ocurre un error operativo o bloqueo en una pantalla (por ejemplo, al intentar certificar o despachar un lote), la vista puede invocar el modal pasándole `contextualData` (`ContextualIncidentMetadata`), precargando automáticamente:
+   - Ruta actual (`route`), módulo inferido (`module`), categoría sugerida, código de lote (`lotCode`), acción intentada (`actionAttempted`), código de estado HTTP (`httpStatus`), `errorCode` y `technicalRequestId`.
+3. **Independencia de `LOTS_VIEW` (`INC-BUG-01`)**: El selector de lote relacionado es **opcional** y tolerante a permisos; los **6 roles** (`SUPERADMIN`, `ADMINISTRADOR`, `QA`, `PRODUCCION`, `LOGISTICA`, `GERENCIA`) pueden reportar incidencias manuales y contextuales sin bloqueos de carga ni errores `403`.
+
+---
+
+## 12. Gestión Segura de Borradores de Incidencias
+
+Para evitar que el usuario pierda la información redactada si su token requiere renovación o si ocurre una interrupción temporal de red durante el envío:
+- [`ReportIncidentModal.tsx`](./src/components/support/ReportIncidentModal.tsx) guarda automáticamente un borrador sanitizado (`SafeIncidentDraft`) en **`sessionStorage`** bajo la clave `exportrace_pending_incident_draft_v1`.
+- **Seguridad del borrador**:
+  - Solo almacena campos funcionales del formulario (`category`, `summary`, `description`, `additionalNotes`, `impact`, `workContinuity`, `relatedLotId`, `isContextualMode` y metadatos técnicos no sensibles). Jamás almacena tokens ni credenciales.
+  - Expira automáticamente a los **30 minutos** (`30 * 60 * 1000 ms`).
+  - Se elimina inmediatamente de `sessionStorage` (`clearSafeIncidentDraft()`) en cuanto la incidencia se registra con éxito o cuando el usuario descarta el borrador.
+
+---
+
+## 13. Solicitudes de Servicio e Integración con Jira mediante el Backend
+
+En `/support/catalog` (`ServiceCatalogPage.tsx`), `/support/requests` (`MyServiceRequestsPage.tsx`) y `/support/requests/:id` (`ServiceRequestDetailPage.tsx`), los usuarios disponen del catálogo de **6 servicios ITIL**:
+- **Solicitudes de Información**:
+  - `SR-INF-01`: Consultar el seguimiento completo de un lote (`SLA: 4 horas hábiles`).
+  - `SR-INF-02`: Consultar los documentos y el expediente de un lote (`SLA: 4 horas hábiles`).
+  - `SR-INF-03`: Reportar problema en la información de un lote (`SLA: 4 horas hábiles para resultado inicial`, admite adjunto).
+  - `SR-INF-04`: Solicitar corrección de información de un lote (`SLA: 1 día hábil desde aprobación`, requiere aprobación y admite adjunto).
+- **Solicitudes de Acceso**:
+  - `SR-ACC-01`: Solicitar la creación o activación de una cuenta (`SLA: 1 día hábil desde aprobación`, requiere aprobación y admite adjunto).
+  - `SR-ACC-02`: Solicitar cambio o retiro de permisos de acceso (`SLA: 1 día hábil desde aprobación`, requiere aprobación y admite adjunto).
+- **Sincronización con Jira a través del Backend**:
+  - La vista de detalle muestra la clave del ticket en Jira (`EXT-*`), el estado de sincronización (`SYNCED`, `PENDING`, `FAILED`), el estado de aprobación y los **comentarios públicos** respondidos por los agentes desde Jira Service Management.
+  - El usuario puede pulsar **"Actualizar desde Jira"** (`POST /api/service-requests/{id}/refresh-from-jira`) y los administradores pueden reintentar sincronizaciones pendientes (`POST /api/admin/service-requests/{id}/retry-sync`).
+
+---
+
+## 14. Manejo de Errores y Notificaciones
+
+- **Manejo de Caída o Inaccesibilidad del Backend (`BACKEND_DOWN`)**: Si al enviar una incidencia el backend no responde (`isNetworkError` o `HTTP 502/503/504`), `ReportIncidentModal` conserva el borrador en `sessionStorage`, informa claramente al usuario y habilita el botón de contingencia para abrir directamente el **Portal Público de Jira Service Management** (`JIRA_PORTAL_PUBLIC_URL`) copiando un resumen estructurado al portapapeles.
+- **Centro de Notificaciones (`NotificationBell.tsx` y `NotificationsPage.tsx`)**: Consulta periódicamente `GET /api/notifications/unread-count` y `GET /api/notifications`, mostrando alertas operativas (cadena de frío, inspecciones QA, certificaciones SANIPES, cambios de estado de tickets) con marcado individual (`PATCH /api/notifications/{id}/read`) o masivo (`PATCH /api/notifications/read-all`).
+
+---
+
+## 15. Compilación y GitHub Actions CI
+
+El workflow [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (**ExporTrace CI**) se ejecuta automáticamente en cada `push` y `pull_request` hacia `main`:
+1. Configura **Node.js 24** en `ubuntu-latest` con caché de `npm`.
+2. Ejecuta `npm ci` para instalar dependencias de forma determinística desde `package-lock.json`.
+3. Ejecuta `npm run build` (`tsc -b && vite build`), verificando que existan **0 errores de tipos TypeScript** y generando el bundle estático de producción en `dist/`.
+
+---
+
+## 16. Despliegue mediante Render Static Site
+
+El repositorio incluye [`render.yaml`](./render.yaml) preconfigurado para desplegar en **Render Static Site** (`exportrace-frontend`) desde la rama `main`:
+
+| Parámetro en Render | Valor Configurado |
+| :--- | :--- |
+| **Service Type** | `Static Site` |
+| **Branch** | `main` |
+| **Build Command** | `npm ci && npm run build` |
+| **Publish Directory** | `dist` |
+| **Rewrite Rule (SPA)** | `Source: /*` → `Destination: /index.html` (`Action: Rewrite 200`) |
+| **Environment Variables** | `VITE_API_BASE_URL=https://exportrace-backend.onrender.com/api`<br>`VITE_PUBLIC_APP_URL=https://exportrace-frontend.onrender.com` |
+
+---
+
+## 17. Limitaciones Conocidas y Estado Real de `v1.0.0-rc.2`
+
+| Actividad / Componente | Estado Real Actual | Detalle |
+| :--- | :--- | :--- |
+| **Desarrollo, corrección `INC-BUG-01`, `BR-01` y build local (`tsc -b && vite build`)** | **COMPLETADO (`PASS`)** | Verificado sin errores de compilación ni de tipos. |
+| **Migración remota MySQL 8.0.46 en SmarterASP.NET (Backend BD)** | **COMPLETADA Y VALIDADA (`PASS`)** | `23` tablas y **`237` registros** validados en `db_ad18ce_exportracebd` (`65` asignaciones RBAC, `0` sesiones activas heredadas). |
+| **Publicación de rama `release/v1.0.0-rc.2` y Pull Request #8** | **COMPLETADA** | Rama publicada en `Integrador_II_Frontend` y PR **#8** abierto hacia `main` sin secretos. |
+| **GitHub Actions CI (`Frontend CI`)** | **APROBADO (`SUCCESS`)** | Verificado en verde sobre `release/v1.0.0-rc.2`. |
+| **Merge de PR #8 a `main` y creación de tag `v1.0.0-rc.2`** | **PENDIENTE** | Pendiente de aprobación final para fusionar inmediatamente después del backend (PR #7). |
+| **Despliegue de `v1.0.0-rc.2` en Render Static Site** | **PENDIENTE** | Se activará al fusionar PR #8 hacia `main`. |
+| **Validación funcional en la nube (Render + SmarterASP.NET + Jira)** | **PENDIENTE** | Pendiente de ejecutar tras el despliegue de `v1.0.0-rc.2` en Render. |
+| **Persistencia de archivos adjuntos locales en Render Free** | **LIMITACIÓN PENDIENTE** | En el backend sobre Render Free, el almacenamiento local en contenedor (`./data/uploads`) es efímero ante redespliegues, aunque los adjuntos de incidencias y solicitudes de servicio se sincronizan con Jira Service Management Cloud. |
+
+### Documentación Técnica Complementaria en [`docs/`](./docs/)
+- [`docs/ADMIN_RBAC.md`](./docs/ADMIN_RBAC.md) y [`docs/RBAC_MATRIX.md`](./docs/RBAC_MATRIX.md): Especificación de roles, permisos y gobierno RBAC.
+- [`docs/SUPERADMIN.md`](./docs/SUPERADMIN.md): Arquitectura de la consola de SuperAdministración y políticas dinámicas de sesión.
+- [`docs/GESTION_INCIDENCIAS_ARQUITECTURA.md`](./docs/GESTION_INCIDENCIAS_ARQUITECTURA.md) y [`docs/JIRA_SERVICE_MANAGEMENT_SETUP.md`](./docs/JIRA_SERVICE_MANAGEMENT_SETUP.md): Integración ITIL v4 con Jira Service Management Cloud.
+- [`docs/CI_GITHUB_ACTIONS.md`](./docs/CI_GITHUB_ACTIONS.md) y [`docs/DEPLOYMENT_STORAGE.md`](./docs/DEPLOYMENT_STORAGE.md): Integración continua y consideraciones de almacenamiento en despliegue cloud.

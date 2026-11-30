@@ -3,6 +3,8 @@ import { PageHeader } from '../../components/layout/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { adminService } from '../../services/adminService';
+import { ApiError } from '../../services/apiClient';
+import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { UserAdmin, AuditLogItem, PageResponse } from '../../types/admin';
 import {
   Users,
@@ -33,7 +35,7 @@ interface UserDetailPageProps {
 export const UserDetailPage: React.FC<UserDetailPageProps> = ({ userId, onNavigate }) => {
   const [user, setUser] = useState<UserAdmin | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; action: string; status?: number; code?: string; reqId?: string } | null>(null);
   const [activeTab, setActiveTab] = useState<'INFO' | 'PERMISOS' | 'HISTORIAL'>('INFO');
 
   // History state
@@ -61,7 +63,14 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({ userId, onNaviga
       const data = await adminService.getUserById(userId);
       setUser(data);
     } catch (err: any) {
-      setError(err.message || 'Error al cargar información del usuario');
+      const apiErr = err as ApiError;
+      setError({
+        message: apiErr?.message || 'Error al cargar información del usuario',
+        action: `Consultar detalle del usuario ID ${userId}`,
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
     } finally {
       setLoading(false);
     }
@@ -99,6 +108,7 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({ userId, onNaviga
   const handleStatusToggle = async () => {
     if (!user) return;
     setActionLoading(true);
+    setError(null);
     try {
       const updated = await adminService.updateUserStatus(user.id, !user.activo);
       setUser(updated);
@@ -106,7 +116,15 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({ userId, onNaviga
       setSuccessMsg(`Estado actualizado a ${updated.activo ? 'ACTIVO' : 'INACTIVO'}`);
       setTimeout(() => setSuccessMsg(null), 3000);
     } catch (err: any) {
-      setError(err.message || 'Error al cambiar estado');
+      const apiErr = err as ApiError;
+      setStatusModalOpen(false);
+      setError({
+        message: apiErr?.message || 'Error al cambiar estado',
+        action: `${user.activo ? 'Desactivar' : 'Activar'} cuenta de ${user.email}`,
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
     } finally {
       setActionLoading(false);
     }
@@ -116,12 +134,21 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({ userId, onNaviga
     e.preventDefault();
     if (!user) return;
     setActionLoading(true);
+    setError(null);
     try {
       await adminService.resetPassword(user.id, newPassword);
       setResetModalOpen(false);
       setSuccessMsg(`Contraseña restablecida con éxito. Nueva clave: ${newPassword}`);
     } catch (err: any) {
-      setError(err.message || 'Error al restablecer contraseña');
+      const apiErr = err as ApiError;
+      setResetModalOpen(false);
+      setError({
+        message: apiErr?.message || 'Error al restablecer contraseña',
+        action: `Restablecer contraseña de ${user.email}`,
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
     } finally {
       setActionLoading(false);
     }
@@ -136,15 +163,33 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({ userId, onNaviga
     );
   }
 
-  if (error || !user) {
+  if (!user) {
     return (
-      <div className="p-8 text-center bg-white border border-slate-200 rounded-xl space-y-4">
-        <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
-        <h3 className="text-sm font-bold text-slate-800">Usuario no encontrado</h3>
-        <p className="text-xs text-slate-500">{error || 'El identificador de usuario no existe.'}</p>
-        <Button variant="outline" size="sm" onClick={() => onNavigate('/admin/users')}>
-          Volver a Usuarios
-        </Button>
+      <div className="space-y-4">
+        {error && (
+          <IncidentErrorPanel
+            title="Error al consultar el expediente del usuario"
+            message={error.message}
+            httpStatus={error.status}
+            errorCode={error.code}
+            technicalRequestId={error.reqId}
+            module="USUARIOS"
+            route={`/admin/users/${userId}`}
+            category="ACCESS_CONTROL"
+            actionAttempted={error.action}
+            onRetry={loadUser}
+            onDismiss={() => setError(null)}
+            onNavigate={onNavigate}
+          />
+        )}
+        <div className="p-8 text-center bg-white border border-slate-200 rounded-xl space-y-4">
+          <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
+          <h3 className="text-sm font-bold text-slate-800">Usuario no encontrado</h3>
+          <p className="text-xs text-slate-500">{error?.message || 'El identificador de usuario no existe.'}</p>
+          <Button variant="outline" size="sm" onClick={() => onNavigate('/admin/users')}>
+            Volver a Usuarios
+          </Button>
+        </div>
       </div>
     );
   }
@@ -192,6 +237,22 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({ userId, onNaviga
           </div>
         }
       />
+
+      {error && (
+        <IncidentErrorPanel
+          title="Error en la operación sobre el usuario"
+          message={error.message}
+          httpStatus={error.status}
+          errorCode={error.code}
+          technicalRequestId={error.reqId}
+          module="USUARIOS"
+          route={`/admin/users/${userId}`}
+          category="ACCESS_CONTROL"
+          actionAttempted={error.action}
+          onDismiss={() => setError(null)}
+          onNavigate={onNavigate}
+        />
+      )}
 
       {successMsg && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs flex items-center gap-2 shadow-xs">

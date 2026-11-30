@@ -9,26 +9,12 @@ import {
   UpdateUserPayload,
   PageResponse,
 } from '../types/admin';
-import { API_BASE_URL } from './apiConfig';
-
-const ADMIN_API = `${API_BASE_URL}/admin`;
-
-const getAuthHeaders = () => {
-  const token = localStorage.getItem('exportrace_jwt_token');
-  return {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-};
+import { apiRequest } from './apiClient';
 
 export const adminService = {
   // Dashboard
   getDashboard: async (): Promise<AdminDashboardData> => {
-    const res = await fetch(`${ADMIN_API}/dashboard`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Error al cargar métricas del panel administrativo');
-    return res.json();
+    return apiRequest<AdminDashboardData>('/admin/dashboard');
   },
 
   // Users
@@ -37,72 +23,40 @@ export const adminService = {
     if (search) params.append('search', search);
     if (role && role !== 'ALL') params.append('role', role);
     if (status && status !== 'ALL') params.append('status', status);
-
-    const res = await fetch(`${ADMIN_API}/users?${params.toString()}`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Error al obtener lista de usuarios');
-    return res.json();
+    const qs = params.toString();
+    return apiRequest<UserAdmin[]>(`/admin/users${qs ? `?${qs}` : ''}`);
   },
 
   getUserById: async (id: number | string): Promise<UserAdmin> => {
-    const res = await fetch(`${ADMIN_API}/users/${id}`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Error al obtener detalle del usuario');
-    return res.json();
+    return apiRequest<UserAdmin>(`/admin/users/${id}`);
   },
 
   createUser: async (payload: CreateUserPayload): Promise<UserAdmin> => {
-    const res = await fetch(`${ADMIN_API}/users`, {
+    return apiRequest<UserAdmin>('/admin/users', {
       method: 'POST',
-      headers: getAuthHeaders(),
       body: JSON.stringify(payload),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al crear usuario');
-    }
-    return res.json();
   },
 
   updateUser: async (id: number | string, payload: UpdateUserPayload): Promise<UserAdmin> => {
-    const res = await fetch(`${ADMIN_API}/users/${id}`, {
+    return apiRequest<UserAdmin>(`/admin/users/${id}`, {
       method: 'PUT',
-      headers: getAuthHeaders(),
       body: JSON.stringify(payload),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al actualizar usuario');
-    }
-    return res.json();
   },
 
   updateUserStatus: async (id: number | string, activo: boolean): Promise<UserAdmin> => {
-    const res = await fetch(`${ADMIN_API}/users/${id}/status`, {
+    return apiRequest<UserAdmin>(`/admin/users/${id}/status`, {
       method: 'PATCH',
-      headers: getAuthHeaders(),
       body: JSON.stringify({ activo }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al cambiar estado del usuario');
-    }
-    return res.json();
   },
 
   resetPassword: async (id: number | string, newPassword?: string): Promise<{ message: string; user: UserAdmin }> => {
-    const res = await fetch(`${ADMIN_API}/users/${id}/reset-password`, {
+    return apiRequest<{ message: string; user: UserAdmin }>(`/admin/users/${id}/reset-password`, {
       method: 'POST',
-      headers: getAuthHeaders(),
       body: JSON.stringify({ newPassword: newPassword || '' }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al restablecer contraseña');
-    }
-    return res.json();
   },
 
   getUserHistory: async (
@@ -126,71 +80,39 @@ export const adminService = {
     params.append('page', String(filters?.page ?? 0));
     params.append('size', String(filters?.size ?? 15));
 
-    const res = await fetch(`${ADMIN_API}/users/${id}/history?${params.toString()}`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Error al obtener historial de actividad del usuario');
-    return res.json();
+    return apiRequest<PageResponse<AuditLogItem>>(`/admin/users/${id}/history?${params.toString()}`);
   },
 
   // Roles & Permissions
   getRoles: async (): Promise<RoleAdmin[]> => {
-    const res = await fetch(`${ADMIN_API}/roles`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Error al obtener lista de roles');
-    return res.json();
+    return apiRequest<RoleAdmin[]>('/admin/roles');
   },
 
   getRoleById: async (id: number | string): Promise<RoleAdmin> => {
-    const res = await fetch(`${ADMIN_API}/roles/${id}`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Error al obtener detalle del rol');
-    return res.json();
+    return apiRequest<RoleAdmin>(`/admin/roles/${id}`);
   },
 
   updateRolePermissions: async (id: number | string, permissions: string[]): Promise<RoleAdmin> => {
-    const res = await fetch(`${ADMIN_API}/roles/${id}/permissions`, {
+    return apiRequest<RoleAdmin>(`/admin/roles/${id}/permissions`, {
       method: 'PUT',
-      headers: getAuthHeaders(),
       body: JSON.stringify({ permissions }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al actualizar permisos del rol');
-    }
-    return res.json();
   },
 
   updateRoleStatus: async (id: number | string, activo: boolean): Promise<RoleAdmin> => {
-    const res = await fetch(`${ADMIN_API}/roles/${id}/status`, {
+    return apiRequest<RoleAdmin>(`/admin/roles/${id}/status`, {
       method: 'PATCH',
-      headers: getAuthHeaders(),
       body: JSON.stringify({ activo }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al cambiar estado del rol');
-    }
-    return res.json();
   },
 
   getPermissions: async (): Promise<PermissionItem[]> => {
-    const res = await fetch(`${ADMIN_API}/permissions`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Error al obtener catálogo de permisos');
-    return res.json();
+    return apiRequest<PermissionItem[]>('/admin/permissions');
   },
 
   // Modules
   getModules: async (): Promise<ModuleItem[]> => {
-    const res = await fetch(`${ADMIN_API}/modules`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Error al obtener módulos del sistema');
-    return res.json();
+    return apiRequest<ModuleItem[]>('/admin/modules');
   },
 
   // General Audit
@@ -214,10 +136,6 @@ export const adminService = {
     params.append('page', String(filters?.page ?? 0));
     params.append('size', String(filters?.size ?? 20));
 
-    const res = await fetch(`${ADMIN_API}/audit?${params.toString()}`, {
-      headers: getAuthHeaders(),
-    });
-    if (!res.ok) throw new Error('Error al obtener bitácora de auditoría');
-    return res.json();
+    return apiRequest<PageResponse<AuditLogItem>>(`/admin/audit?${params.toString()}`);
   },
 };

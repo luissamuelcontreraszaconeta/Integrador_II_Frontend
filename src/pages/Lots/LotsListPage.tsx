@@ -129,7 +129,7 @@ export const LotsListPage: React.FC<LotsListPageProps> = ({ onNavigate }) => {
             >
               Actualizar
             </Button>
-            {(currentRole === 'ADMINISTRADOR' || currentRole === 'PRODUCCION') && (
+            {(currentRole === 'PRODUCCION' || currentRole === 'SUPERADMIN') && (
               <Button
                 variant="teal"
                 size="md"

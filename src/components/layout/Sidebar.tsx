@@ -220,7 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const visibleNavItems = navItems.filter((item) => {
     if (!currentRole) return false;
-    if (currentRole === 'ADMINISTRADOR') return true;
+    if (currentRole === 'SUPERADMIN') return true;
     if (item.requiredPermission && userPerms.includes(item.requiredPermission)) return true;
     return item.roles.includes(currentRole);
   });

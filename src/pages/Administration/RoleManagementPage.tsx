@@ -28,7 +28,7 @@ export const RoleManagementPage: React.FC<RoleManagementPageProps> = ({ onNaviga
   const [permissions, setPermissions] = useState<PermissionItem[]>([]);
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; action: string; status?: number; code?: string; reqId?: string } | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Selected role to edit
@@ -58,7 +58,13 @@ export const RoleManagementPage: React.FC<RoleManagementPageProps> = ({ onNaviga
         setSelectedPerms(new Set(defaultRole.permissions || []));
       }
     } catch (err: any) {
-      setError(err.message || 'Error al cargar roles y permisos');
+      setError({
+        message: err?.message || 'Error al cargar roles y permisos',
+        action: 'Consultar matriz de roles y permisos RBAC',
+        status: err?.status,
+        code: err?.errorCode,
+        reqId: err?.technicalRequestId,
+      });
     } finally {
       setLoading(false);
     }
@@ -113,7 +119,14 @@ export const RoleManagementPage: React.FC<RoleManagementPageProps> = ({ onNaviga
       const rData = await adminService.getRoles();
       setRoles(rData);
     } catch (err: any) {
-      setError(err.message || 'Error al guardar permisos');
+      setConfirmModalOpen(false);
+      setError({
+        message: err?.message || 'Error al guardar permisos',
+        action: `Guardar permisos RBAC para el rol ${selectedRole.nombre}`,
+        status: err?.status,
+        code: err?.errorCode,
+        reqId: err?.technicalRequestId,
+      });
     } finally {
       setSaving(false);
     }
@@ -147,7 +160,7 @@ export const RoleManagementPage: React.FC<RoleManagementPageProps> = ({ onNaviga
             >
               Actualizar
             </Button>
-            {selectedRole && (
+            {selectedRole && selectedRole.nombre !== 'SUPERADMIN' && (
               <Button
                 variant="teal"
                 size="md"
@@ -171,11 +184,14 @@ export const RoleManagementPage: React.FC<RoleManagementPageProps> = ({ onNaviga
       {error && (
         <IncidentErrorPanel
           title="Error en Gestión de Roles y Permisos RBAC"
-          message={error}
+          message={error.message}
+          httpStatus={error.status}
+          errorCode={error.code}
+          technicalRequestId={error.reqId}
           module="ROLES"
           route="/admin/roles"
           category="ACCESS_CONTROL"
-          actionAttempted="Consultar o guardar matriz de permisos RBAC"
+          actionAttempted={error.action}
           onRetry={loadData}
           onDismiss={() => setError(null)}
           onNavigate={onNavigate}

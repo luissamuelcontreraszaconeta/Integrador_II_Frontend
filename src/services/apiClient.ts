@@ -48,19 +48,32 @@ export async function apiRequest<T>(
     throw apiError;
   }
 
-  // Handle 401 Unauthorized by attempting token refresh (unless calling login or refresh itself)
+  // Handle 401 Unauthorized: differentiate definite SESSION_REVOKED from JWT_EXPIRED / token refresh
   if (response.status === 401 && !endpoint.includes('/auth/login') && !endpoint.includes('/auth/refresh')) {
-    const newToken = await authService.refreshToken();
-    if (newToken) {
-      headers['Authorization'] = `Bearer ${newToken}`;
-      response = await fetch(url, {
-        ...options,
-        credentials: 'include',
-        headers,
-      });
+    let errorData401: any = {};
+    try {
+      errorData401 = await response.clone().json();
+    } catch {
+      // ignore json parse failure
+    }
+    const errCode401 = String(errorData401?.errorCode || errorData401?.error || '');
+    const errMsg401 = String(errorData401?.message || '');
+
+    if (errCode401 === 'SESSION_REVOKED' || errMsg401.startsWith('SESSION_REVOKED')) {
+      authService.handleSessionExpired(errMsg401 || 'SESSION_REVOKED');
     } else {
-      // Refresh failed or session expired
-      authService.handleSessionExpired('SESSION_EXPIRED');
+      const newToken = await authService.refreshToken();
+      if (newToken) {
+        headers['Authorization'] = `Bearer ${newToken}`;
+        response = await fetch(url, {
+          ...options,
+          credentials: 'include',
+          headers,
+        });
+      } else {
+        // Refresh failed or session expired
+        authService.handleSessionExpired(errMsg401 || 'SESSION_EXPIRED');
+      }
     }
   }
 

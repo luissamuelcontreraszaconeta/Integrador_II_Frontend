@@ -117,7 +117,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         title="Panel General de Control y Trazabilidad"
         subtitle="Resumen en tiempo real de lotes pesqueros, control de calidad y certificación sanitaria"
         actions={
-          (currentRole === 'ADMINISTRADOR' || currentRole === 'PRODUCCION') && (
+          (currentRole === 'PRODUCCION' || currentRole === 'SUPERADMIN') && (
             <Button
               variant="teal"
               size="md"
