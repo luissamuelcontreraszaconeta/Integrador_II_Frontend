@@ -8,7 +8,8 @@ import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Select } from '../../components/ui/Select';
 import { QRCodeModal } from '../../components/lots/QRCodeModal';
-import { Lot, LotStatus } from '../../types/lot';
+import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
+import { Lot } from '../../types/lot';
 import { Plus, Search, Eye, QrCode, Filter, RefreshCw } from 'lucide-react';
 
 interface LotsListPageProps {
@@ -16,7 +17,7 @@ interface LotsListPageProps {
 }
 
 export const LotsListPage: React.FC<LotsListPageProps> = ({ onNavigate }) => {
-  const { lots, refreshData, loading } = useLots();
+  const { lots, refreshData, loading, loadError, clearLoadError } = useLots();
   const { currentRole } = useAuth();
 
   React.useEffect(() => {
@@ -142,6 +143,24 @@ export const LotsListPage: React.FC<LotsListPageProps> = ({ onNavigate }) => {
           </div>
         }
       />
+
+      {/* Load Error Recovery Panel */}
+      {loadError && (
+        <IncidentErrorPanel
+          title="No se pudo cargar el listado de lotes"
+          message={loadError.message}
+          httpStatus={loadError.status}
+          errorCode={loadError.code}
+          technicalRequestId={loadError.reqId}
+          module="LOTES"
+          route="/lots"
+          category="LOTS"
+          actionAttempted="Consultar listado de lotes digitales"
+          onRetry={refreshData}
+          onDismiss={clearLoadError}
+          onNavigate={onNavigate}
+        />
+      )}
 
       {/* Filter and Search Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">

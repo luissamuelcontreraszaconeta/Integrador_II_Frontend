@@ -1,5 +1,7 @@
 import { QAInspectionData, QaEvidenceItem } from '../types/quality';
 import { API_BASE_URL } from './apiConfig';
+import { apiRequest, ApiError } from './apiClient';
+import { authService } from '../auth/auth.service';
 
 const QUALITY_API = `${API_BASE_URL}/quality`;
 
@@ -12,31 +14,20 @@ const getAuthHeaders = () => {
 
 export const qualityService = {
   getInspectionByLotId: async (lotId: number | string): Promise<QAInspectionData | null> => {
-    const res = await fetch(`${QUALITY_API}/lot/${lotId}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
-    });
-    if (res.status === 404) return null;
-    if (!res.ok) throw new Error('Error al cargar inspección QA');
-    return res.json();
+    try {
+      return await apiRequest<QAInspectionData>(`/quality/lot/${lotId}`);
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      if (apiErr?.status === 404) return null;
+      throw err;
+    }
   },
 
   saveInspection: async (lotId: number | string, data: QAInspectionData): Promise<QAInspectionData> => {
-    const res = await fetch(`${QUALITY_API}/lot/${lotId}`, {
+    return apiRequest<QAInspectionData>(`/quality/lot/${lotId}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
       body: JSON.stringify(data),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al guardar inspección QA');
-    }
-    return res.json();
   },
 
   uploadEvidence: async (
@@ -49,160 +40,122 @@ export const qualityService = {
     if (description) {
       formData.append('description', description);
     }
-
-    const res = await fetch(`${QUALITY_API}/inspections/${inspectionId}/evidence`, {
+    return apiRequest<QaEvidenceItem>(`/quality/inspections/${inspectionId}/evidence`, {
       method: 'POST',
-      headers: getAuthHeaders(),
       body: formData,
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al subir evidencia fotográfica');
-    }
-    return res.json();
   },
 
   getEvidencesByInspection: async (inspectionId: number | string): Promise<QaEvidenceItem[]> => {
-    const res = await fetch(`${QUALITY_API}/inspections/${inspectionId}/evidence`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
-    });
-    if (!res.ok) return [];
-    return res.json();
+    try {
+      return await apiRequest<QaEvidenceItem[]>(`/quality/inspections/${inspectionId}/evidence`);
+    } catch {
+      return [];
+    }
   },
 
   getEvidencesByLot: async (lotId: number | string): Promise<QaEvidenceItem[]> => {
-    const res = await fetch(`${QUALITY_API}/lots/${lotId}/evidence`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
-    });
-    if (!res.ok) return [];
-    return res.json();
+    try {
+      return await apiRequest<QaEvidenceItem[]>(`/quality/lots/${lotId}/evidence`);
+    } catch {
+      return [];
+    }
   },
 
   deleteEvidence: async (
     inspectionId: number | string,
     evidenceId: number | string
   ): Promise<void> => {
-    const res = await fetch(`${QUALITY_API}/inspections/${inspectionId}/evidence/${evidenceId}`, {
+    await apiRequest(`/quality/inspections/${inspectionId}/evidence/${evidenceId}`, {
       method: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al eliminar evidencia fotográfica');
-    }
   },
 
   /**
-   * Fetches protected image binary using JWT and returns temporary Object URL
+   * Fetches protected image binary using JWT (with automatic 401 refresh) and returns temporary Object URL.
+   * Caller must call URL.revokeObjectURL on unmount.
    */
   fetchEvidenceBlobUrl: async (evidenceId: number | string): Promise<string> => {
-    const res = await fetch(`${QUALITY_API}/evidence/${evidenceId}`, {
-      headers: getAuthHeaders(),
-    });
+    const doFetch = (headers: Record<string, string>) =>
+      fetch(`${QUALITY_API}/evidence/${evidenceId}`, {
+        credentials: 'include',
+        headers,
+      });
+
+    let res = await doFetch(getAuthHeaders());
+    if (res.status === 401) {
+      const refreshed = await authService.refreshToken();
+      if (refreshed) {
+        res = await doFetch({ Authorization: `Bearer ${refreshed}` });
+      }
+    }
     if (!res.ok) {
-      throw new Error('No se pudo cargar la imagen protegida.');
+      let msg = `No se pudo cargar la imagen protegida (HTTP ${res.status}).`;
+      try {
+        const errBody = await res.json();
+        if (errBody?.message) msg = errBody.message;
+      } catch {
+        // non-JSON
+      }
+      const apiErr: ApiError = new Error(msg);
+      apiErr.status = res.status;
+      apiErr.errorCode = res.status === 404 ? 'FILE_NOT_FOUND' : `HTTP_${res.status}`;
+      throw apiErr;
     }
     const blob = await res.blob();
     return URL.createObjectURL(blob);
   },
 };
 
-const COLD_CHAIN_API = `${API_BASE_URL}/cold-chain`;
-
 export const coldChainApiService = {
   getLogsByLotId: async (lotId: number | string): Promise<any[]> => {
-    const res = await fetch(`${COLD_CHAIN_API}/lot/${lotId}`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
-    });
-    if (!res.ok) return [];
-    return res.json();
+    try {
+      return await apiRequest<any[]>(`/cold-chain/lot/${lotId}`);
+    } catch {
+      return [];
+    }
   },
 
   getThermalProfile: async (lotId: number | string): Promise<any | null> => {
-    const res = await fetch(`${COLD_CHAIN_API}/lot/${lotId}/profile`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
-    });
-    if (!res.ok) return null;
-    return res.json();
+    try {
+      return await apiRequest<any>(`/cold-chain/lot/${lotId}/profile`);
+    } catch {
+      return null;
+    }
   },
 
   getIncidentsByLotId: async (lotId: number | string): Promise<any[]> => {
-    const res = await fetch(`${COLD_CHAIN_API}/lot/${lotId}/incidents`, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
-    });
-    if (!res.ok) return [];
-    return res.json();
+    try {
+      return await apiRequest<any[]>(`/cold-chain/lot/${lotId}/incidents`);
+    } catch {
+      return [];
+    }
   },
 
   addTemperatureLog: async (
     lotId: number | string,
     data: { temperature: number; location?: string; responsible?: string; observations?: string }
   ): Promise<any> => {
-    const res = await fetch(`${COLD_CHAIN_API}/lot/${lotId}`, {
+    return apiRequest<any>(`/cold-chain/lot/${lotId}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
       body: JSON.stringify(data),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al registrar temperatura');
-    }
-    return res.json();
   },
 
   reviewIncident: async (incidentId: number | string, notes?: string): Promise<any> => {
-    const res = await fetch(`${COLD_CHAIN_API}/incidents/${incidentId}/review`, {
+    return apiRequest<any>(`/cold-chain/incidents/${incidentId}/review`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
       body: JSON.stringify({ notes }),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al poner en revisión la incidencia');
-    }
-    return res.json();
   },
 
   resolveIncident: async (
     incidentId: number | string,
     data: { technicalJustification: string; actionsTaken?: string; observations?: string }
   ): Promise<any> => {
-    const res = await fetch(`${COLD_CHAIN_API}/incidents/${incidentId}/resolve`, {
+    return apiRequest<any>(`/cold-chain/incidents/${incidentId}/resolve`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-      },
       body: JSON.stringify(data),
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Error al resolver la incidencia técnica');
-    }
-    return res.json();
   },
 };

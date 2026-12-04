@@ -96,8 +96,13 @@ export interface LotDocument {
   uploadedAt: string;
   uploadedBy: string;
   fileUrl: string;
+  downloadUrl?: string;
   size: string;
   required: boolean;
+  version?: number;
+  sha256?: string;
+  active?: boolean;
+  hasPhysicalFile?: boolean;
 }
 
 export interface Lot {

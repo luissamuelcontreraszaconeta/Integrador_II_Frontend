@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { ApiError } from '../../services/apiClient';
 import { ProductType, UnitType } from '../../types/lot';
+import { parsePositiveNumberInput, sanitizeDecimalInput } from '../../utils/numericInput';
 import { Package, Ship, Factory, Save, Send, X, Anchor } from 'lucide-react';
 
 interface RegisterLotPageProps {
@@ -21,7 +22,8 @@ export const RegisterLotPage: React.FC<RegisterLotPageProps> = ({ onNavigate }) 
   const [productType, setProductType] = useState<ProductType>('POTA_CONGELADA_BLOCK');
   const [productName, setProductName] = useState('Pota congelada en bloques (Giant Squid Blocks)');
   const [scientificName, setScientificName] = useState('Dosidicus gigas');
-  const [quantity, setQuantity] = useState<number>(24.5);
+  const [quantityInput, setQuantityInput] = useState<string>('24.5');
+  const [quantityError, setQuantityError] = useState<string | null>(null);
   const [unit, setUnit] = useState<UnitType>('TN');
 
   const [supplier, setSupplier] = useState('Asociación Pesquera Artesanal Paita Norte');
@@ -66,6 +68,12 @@ export const RegisterLotPage: React.FC<RegisterLotPageProps> = ({ onNavigate }) 
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setQuantityError(null);
+    const parsedQty = parsePositiveNumberInput(quantityInput, 'La cantidad / volumen total');
+    if (!parsedQty.valid || parsedQty.value === undefined) {
+      setQuantityError(parsedQty.error || 'Ingrese una cantidad válida mayor que cero.');
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(null);
     try {
@@ -73,7 +81,7 @@ export const RegisterLotPage: React.FC<RegisterLotPageProps> = ({ onNavigate }) 
         productName,
         productType,
         scientificName,
-        quantity: Number(quantity),
+        quantity: parsedQty.value,
         unit,
         supplier,
         vesselName,
@@ -160,11 +168,16 @@ export const RegisterLotPage: React.FC<RegisterLotPageProps> = ({ onNavigate }) 
             />
             <Input
               label="Cantidad / Volumen Total"
-              type="number"
-              step="0.1"
+              type="text"
+              inputMode="decimal"
+              placeholder="Ej. 24.5"
               required
-              value={quantity}
-              onChange={(e) => setQuantity(Number(e.target.value))}
+              value={quantityInput}
+              onChange={(e) => {
+                setQuantityInput(sanitizeDecimalInput(e.target.value, false));
+                if (quantityError) setQuantityError(null);
+              }}
+              error={quantityError || undefined}
             />
             <Select
               label="Unidad de Medida"

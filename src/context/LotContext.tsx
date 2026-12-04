@@ -1,17 +1,44 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { Lot, ProductionInfo, QAInspection } from '../types/lot';
+import { Lot, ProductionInfo, QAInspection, UnitType } from '../types/lot';
 import { SanitaryCertificate } from '../types/certification';
 import { AuditLog } from '../types/user';
 import { apiService } from '../services/api';
+import { ApiError } from '../services/apiClient';
 import { useAuth } from './AuthContext';
+
+export interface LotLoadError {
+  message: string;
+  status?: number;
+  code?: string;
+  reqId?: string;
+  isNetworkError?: boolean;
+}
 
 interface LotContextType {
   lots: Lot[];
   loading: boolean;
+  loadError: LotLoadError | null;
+  clearLoadError: () => void;
   auditLogs: AuditLog[];
   refreshData: () => Promise<void>;
   getLotById: (id: string) => Lot | undefined;
   createLot: (prodInfo: Omit<ProductionInfo, 'registrationDate'>) => Promise<Lot>;
+  updateLot: (
+    lotId: string,
+    payload: {
+      version: number;
+      quantity: number;
+      unit: UnitType;
+      portOfOrigin: string;
+      productionLine: string;
+      supplier: string;
+      vesselName: string;
+      receptionDate: string;
+      shiftSupervisor: string;
+      notes: string;
+    }
+  ) => Promise<Lot>;
+  cancelLot: (lotId: string, reason: string, version?: number) => Promise<Lot>;
   updateQAInspection: (lotId: string, qaData: QAInspection) => Promise<Lot>;
   addColdChainLog: (lotId: string, temp: number, location: string, obs?: string) => Promise<Lot>;
   runValidation: (lotId: string) => Promise<Lot>;
@@ -38,12 +65,14 @@ export const LotProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lots, setLots] = useState<Lot[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<LotLoadError | null>(null);
 
   const refreshData = useCallback(async () => {
     const activeToken = localStorage.getItem('exportrace_jwt_token');
     if (!activeToken) {
       setLots([]);
       setAuditLogs([]);
+      setLoadError(null);
       setLoading(false);
       return;
     }
@@ -53,8 +82,17 @@ export const LotProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const fetchedLogs = await apiService.getAuditLogs();
       setLots(fetchedLots);
       setAuditLogs(fetchedLogs);
-    } catch (error) {
+      setLoadError(null);
+    } catch (error: unknown) {
+      const apiErr = error as ApiError;
       console.error('Error cargando lotes:', error);
+      setLoadError({
+        message: apiErr?.message || 'No se pudo cargar la lista de lotes desde el servidor.',
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+        isNetworkError: apiErr?.isNetworkError,
+      });
     } finally {
       setLoading(false);
     }
@@ -64,6 +102,7 @@ export const LotProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!currentUser) {
       setLots([]);
       setAuditLogs([]);
+      setLoadError(null);
       setLoading(false);
       return;
     }
@@ -80,6 +119,32 @@ export const LotProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newLot = await apiService.createLot(prodInfo, userName);
     await refreshData();
     return newLot;
+  };
+
+  const updateLot = async (
+    lotId: string,
+    payload: {
+      version: number;
+      quantity: number;
+      unit: UnitType;
+      portOfOrigin: string;
+      productionLine: string;
+      supplier: string;
+      vesselName: string;
+      receptionDate: string;
+      shiftSupervisor: string;
+      notes: string;
+    }
+  ) => {
+    const updated = await apiService.updateLot(lotId, payload);
+    await refreshData();
+    return updated;
+  };
+
+  const cancelLot = async (lotId: string, reason: string, version?: number) => {
+    const cancelled = await apiService.cancelLot(lotId, reason, version);
+    await refreshData();
+    return cancelled;
   };
 
   const updateQAInspection = async (lotId: string, qaData: QAInspection) => {
@@ -137,10 +202,14 @@ export const LotProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         lots,
         loading,
+        loadError,
+        clearLoadError: () => setLoadError(null),
         auditLogs,
         refreshData,
         getLotById,
         createLot,
+        updateLot,
+        cancelLot,
         updateQAInspection,
         addColdChainLog,
         runValidation,

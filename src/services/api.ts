@@ -66,9 +66,14 @@ function mapBackendLotToFrontend(raw: any): Lot {
         type: d.type || d.tipo || 'DECLARACION_JURADA',
         uploadedAt: d.uploadedAt || d.fechaSubida || createdAt,
         uploadedBy: d.uploadedBy || d.subidoPor || createdBy,
-        fileUrl: d.fileUrl || d.urlArchivo || '#',
-        size: d.size || '1.0 MB',
-        required: d.required ?? true,
+        fileUrl: d.fileUrl || d.urlArchivo || '',
+        downloadUrl: d.downloadUrl || undefined,
+        size: d.size || 'Sin archivo',
+        required: d.required ?? false,
+        version: d.version ?? 1,
+        sha256: d.sha256,
+        active: d.active ?? true,
+        hasPhysicalFile: Boolean(d.hasPhysicalFile),
       }))
     : [];
 
@@ -203,7 +208,6 @@ export const apiService = {
       proveedor: prodInfo.supplier,
       embarcacion: prodInfo.vesselName,
       observaciones: prodInfo.notes,
-      temperaturaInicial: -22.5,
     };
 
     const created = await apiRequest<any>('/lots', {
@@ -212,6 +216,57 @@ export const apiService = {
     });
 
     return mapBackendLotToFrontend(created);
+  },
+
+  updateLot: async (
+    lotId: string,
+    payload: {
+      version: number;
+      quantity: number;
+      unit: string;
+      portOfOrigin: string;
+      productionLine: string;
+      supplier: string;
+      vesselName: string;
+      receptionDate: string;
+      shiftSupervisor: string;
+      notes: string;
+    }
+  ): Promise<Lot> => {
+    const qty = Number(payload.quantity) > 0 ? Number(payload.quantity) : 1;
+    const pesoNetoKg = payload.unit === 'TN' ? qty * 1000.0 : qty;
+    const cantidadEmpaques = Math.max(1, Math.round(qty));
+
+    const body = {
+      version: payload.version,
+      cantidadEmpaques,
+      tipoEmpaque: payload.unit,
+      pesoNetoKg,
+      plantaProcesamiento: payload.portOfOrigin,
+      lineaProcesamiento: payload.productionLine,
+      proveedor: payload.supplier,
+      embarcacion: payload.vesselName,
+      fechaProduccion: payload.receptionDate || undefined,
+      inspeccionadoPor: payload.shiftSupervisor,
+      observaciones: payload.notes,
+    };
+
+    const updated = await apiRequest<any>(`/lots/${lotId}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+    return mapBackendLotToFrontend(updated);
+  },
+
+  cancelLot: async (lotId: string, reason: string, version?: number): Promise<Lot> => {
+    const cancelled = await apiRequest<any>(`/lots/${lotId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({
+        reason: reason.trim(),
+        ...(version !== undefined ? { version } : {}),
+      }),
+    });
+    return mapBackendLotToFrontend(cancelled);
   },
 
   updateQAInspection: async (lotId: string, qaData: QAInspection, inspectorName: string): Promise<Lot> => {
