@@ -54,6 +54,7 @@ interface ReportIncidentModalProps {
 const INCIDENT_DRAFT_STORAGE_KEY = 'exportrace_pending_incident_draft_v1';
 
 interface SafeIncidentDraft {
+  ownerEmail?: string;
   category: IncidentCategory | '';
   summary: string;
   description: string;
@@ -76,7 +77,7 @@ function saveSafeIncidentDraft(draft: SafeIncidentDraft): void {
   }
 }
 
-export function loadSafeIncidentDraft(): SafeIncidentDraft | null {
+export function loadSafeIncidentDraft(expectedOwnerEmail?: string | null): SafeIncidentDraft | null {
   try {
     if (typeof sessionStorage === 'undefined') return null;
     const raw = sessionStorage.getItem(INCIDENT_DRAFT_STORAGE_KEY);
@@ -86,6 +87,13 @@ export function loadSafeIncidentDraft(): SafeIncidentDraft | null {
     if (parsed.savedAt && Date.now() - new Date(parsed.savedAt).getTime() > 30 * 60 * 1000) {
       sessionStorage.removeItem(INCIDENT_DRAFT_STORAGE_KEY);
       return null;
+    }
+    // User-isolation guard (BR-UAT-07 / T10): never restore a draft that belongs to another user
+    if (expectedOwnerEmail) {
+      if (!parsed.ownerEmail || parsed.ownerEmail.toLowerCase() !== expectedOwnerEmail.toLowerCase()) {
+        sessionStorage.removeItem(INCIDENT_DRAFT_STORAGE_KEY);
+        return null;
+      }
     }
     return parsed;
   } catch {
@@ -277,6 +285,7 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
   const { lots } = useLots();
   const { currentUser, currentRole } = useAuth();
   const isSubmittingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string>(`idem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isContextualMode = Boolean(contextualData);
@@ -314,8 +323,9 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
       setAttachmentPreviewUrl(null);
       setCopiedTechDetails(false);
       isSubmittingRef.current = false;
+      idempotencyKeyRef.current = `idem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-      const restoredDraft = loadSafeIncidentDraft();
+      const restoredDraft = loadSafeIncidentDraft(currentUser?.email);
       if (restoredDraft) {
         setCategory(restoredDraft.category || initialCategory || '');
         setSummary(restoredDraft.summary || '');
@@ -531,8 +541,9 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
     };
 
     try {
-      // Persist safe draft in sessionStorage (no tokens/passwords) before calling API in case session was revoked
+      // Persist safe user-bound draft in sessionStorage (no tokens/passwords) before calling API in case session was revoked
       saveSafeIncidentDraft({
+        ownerEmail: currentUser?.email,
         category,
         summary: summary.trim(),
         description: description.trim(),
@@ -545,7 +556,7 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
         savedAt: new Date().toISOString(),
       });
 
-      const created = await incidentService.createIncident(payload, attachmentFile);
+      const created = await incidentService.createIncident(payload, attachmentFile, idempotencyKeyRef.current);
       clearSafeIncidentDraft();
       setCreatedIncident(created);
       setSubmitState('SUCCESS');
