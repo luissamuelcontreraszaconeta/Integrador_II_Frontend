@@ -2,6 +2,7 @@ import { Lot, QAInspection, ColdChainRecord, ProductionInfo, LotDocument } from 
 import { SanitaryCertificate } from '../types/certification';
 import { AuditLog } from '../types/user';
 import { apiRequest } from './apiClient';
+import { convertNetWeightKgToQuantity, convertQuantityToNetWeightKg } from '../utils/numericInput';
 
 const LOTS_STORAGE_KEY = 'exportrace_lots_v1';
 const CERTS_STORAGE_KEY = 'exportrace_certs_v1';
@@ -25,12 +26,24 @@ function mapBackendLotToFrontend(raw: any): Lot {
   const createdBy = raw.createdBy || raw.inspeccionadoPor || 'Operaciones Planta';
 
   const prod = raw.production || {};
+  const unit = (prod.unit || 'TN') as ProductionInfo['unit'];
+  const netWeightKg =
+    prod.netWeightKg !== undefined && prod.netWeightKg !== null
+      ? Number(prod.netWeightKg)
+      : undefined;
+  const resolvedQuantity =
+    prod.quantity !== undefined && prod.quantity !== null
+      ? Number(prod.quantity)
+      : netWeightKg !== undefined
+      ? convertNetWeightKgToQuantity(netWeightKg, unit)
+      : 0;
   const production: ProductionInfo = {
     productName: prod.productName || 'Producto Hidrobiológico',
     productType: prod.productType || 'POTA_CONGELADA_BLOCK',
     scientificName: prod.scientificName || 'Dosidicus gigas',
-    quantity: Number(prod.quantity ?? 0),
-    unit: prod.unit || 'TN',
+    quantity: resolvedQuantity,
+    netWeightKg,
+    unit,
     registrationDate: prod.registrationDate || createdAt.split('T')[0],
     supplier: prod.supplier || 'Asociación Pesquera Artesanal',
     vesselName: prod.vesselName || 'E/P Don Luis II',
@@ -192,14 +205,15 @@ export const apiService = {
 
   createLot: async (prodInfo: Omit<ProductionInfo, 'registrationDate'>, authorName: string): Promise<Lot> => {
     const qty = Number(prodInfo.quantity) > 0 ? Number(prodInfo.quantity) : 1;
-    const pesoNetoKg = prodInfo.unit === 'TN' ? qty * 1000.0 : qty;
+    const unit = prodInfo.unit || 'TN';
+    const pesoNetoKg = convertQuantityToNetWeightKg(qty, unit);
     const cantidadEmpaques = Math.max(1, Math.round(qty));
 
     const payload = {
       producto: prodInfo.productType || prodInfo.productName,
       especie: prodInfo.scientificName,
       cantidadEmpaques,
-      tipoEmpaque: prodInfo.unit || 'TN',
+      tipoEmpaque: unit,
       pesoNetoKg,
       plantaProcesamiento: prodInfo.portOfOrigin || 'Planta Paita #01',
       lineaProcesamiento: prodInfo.productionLine || 'Línea Principal',
@@ -234,7 +248,7 @@ export const apiService = {
     }
   ): Promise<Lot> => {
     const qty = Number(payload.quantity) > 0 ? Number(payload.quantity) : 1;
-    const pesoNetoKg = payload.unit === 'TN' ? qty * 1000.0 : qty;
+    const pesoNetoKg = convertQuantityToNetWeightKg(qty, payload.unit);
     const cantidadEmpaques = Math.max(1, Math.round(qty));
 
     const body = {

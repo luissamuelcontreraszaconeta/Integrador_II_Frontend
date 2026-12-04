@@ -6,7 +6,7 @@ import { Button } from '../ui/Button';
 import { IncidentErrorPanel } from '../support/IncidentErrorPanel';
 import { ApiError } from '../../services/apiClient';
 import { Lot, UnitType } from '../../types/lot';
-import { parsePositiveNumberInput, sanitizeDecimalInput } from '../../utils/numericInput';
+import { formatWeightQuantity, parsePositiveNumberInput, sanitizeDecimalInput } from '../../utils/numericInput';
 import { Save, X } from 'lucide-react';
 
 interface EditLotModalProps {
@@ -35,7 +35,9 @@ export const EditLotModal: React.FC<EditLotModalProps> = ({
   onSave,
   onNavigate,
 }) => {
-  const [quantityStr, setQuantityStr] = useState(String(lot.production.quantity ?? ''));
+  const [quantityStr, setQuantityStr] = useState(
+    lot.production.quantity !== undefined ? formatWeightQuantity(lot.production.quantity) : ''
+  );
   const [unit, setUnit] = useState<UnitType>(lot.production.unit || 'TN');
   const [supplier, setSupplier] = useState(lot.production.supplier || '');
   const [vesselName, setVesselName] = useState(lot.production.vesselName || '');
@@ -51,7 +53,9 @@ export const EditLotModal: React.FC<EditLotModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setQuantityStr(String(lot.production.quantity ?? ''));
+      setQuantityStr(
+        lot.production.quantity !== undefined ? formatWeightQuantity(lot.production.quantity) : ''
+      );
       setUnit(lot.production.unit || 'TN');
       setSupplier(lot.production.supplier || '');
       setVesselName(lot.production.vesselName || '');

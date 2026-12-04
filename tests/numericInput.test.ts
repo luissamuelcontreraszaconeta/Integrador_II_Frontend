@@ -3,6 +3,9 @@ import {
   sanitizeDecimalInput,
   parseTemperatureInput,
   parsePositiveNumberInput,
+  convertQuantityToNetWeightKg,
+  convertNetWeightKgToQuantity,
+  formatWeightQuantity,
 } from '../src/utils/numericInput';
 
 describe('BR-UAT-06 — Entrada manual de temperatura y valores numéricos', () => {
@@ -33,8 +36,32 @@ describe('BR-UAT-06 — Entrada manual de temperatura y valores numéricos', () 
 
   it('valida cantidades positivas para registro y edición de lotes', () => {
     expect(parsePositiveNumberInput('24.5')).toEqual({ valid: true, value: 24.5 });
+    expect(parsePositiveNumberInput('28.125')).toEqual({ valid: true, value: 28.125 });
     expect(parsePositiveNumberInput('').valid).toBe(false);
     expect(parsePositiveNumberInput('0').valid).toBe(false);
     expect(parsePositiveNumberInput('-5').valid).toBe(false);
+  });
+
+  it('conserva precisión decimal kg <-> TN sin redondear toneladas (28.5 TN, 28.125 TN, enteros)', () => {
+    expect(convertQuantityToNetWeightKg(28.5, 'TN')).toBe(28500);
+    expect(convertNetWeightKgToQuantity(28500, 'TN')).toBe(28.5);
+    expect(formatWeightQuantity(28.5)).toBe('28.5');
+
+    expect(convertQuantityToNetWeightKg(28.125, 'TN')).toBe(28125);
+    expect(convertNetWeightKgToQuantity(28125, 'TN')).toBe(28.125);
+    expect(formatWeightQuantity(28.125)).toBe('28.125');
+
+    expect(convertQuantityToNetWeightKg(25, 'TN')).toBe(25000);
+    expect(convertNetWeightKgToQuantity(25000, 'TN')).toBe(25);
+    expect(formatWeightQuantity(25)).toBe('25');
+
+    // Evita deriva IEEE-754 en ida/vuelta
+    expect(convertQuantityToNetWeightKg(19.99, 'TN')).toBe(19990);
+    expect(convertNetWeightKgToQuantity(19990, 'TN')).toBe(19.99);
+
+    // Unidad KG conserva decimales
+    expect(convertQuantityToNetWeightKg(500.25, 'KG')).toBe(500.25);
+    expect(convertNetWeightKgToQuantity(500.25, 'KG')).toBe(500.25);
+    expect(formatWeightQuantity(500.25)).toBe('500.25');
   });
 });

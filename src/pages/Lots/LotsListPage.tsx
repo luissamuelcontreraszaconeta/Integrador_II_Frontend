@@ -10,6 +10,7 @@ import { Select } from '../../components/ui/Select';
 import { QRCodeModal } from '../../components/lots/QRCodeModal';
 import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { Lot } from '../../types/lot';
+import { formatWeightQuantity } from '../../utils/numericInput';
 import { Plus, Search, Eye, QrCode, Filter, RefreshCw } from 'lucide-react';
 
 interface LotsListPageProps {
@@ -83,7 +84,7 @@ export const LotsListPage: React.FC<LotsListPageProps> = ({ onNavigate }) => {
       header: 'Volumen',
       cell: (item) => (
         <span className="font-mono font-bold text-slate-800 text-xs">
-          {item.production.quantity} {item.production.unit}
+          {formatWeightQuantity(item.production.quantity)} {item.production.unit}
         </span>
       ),
     },

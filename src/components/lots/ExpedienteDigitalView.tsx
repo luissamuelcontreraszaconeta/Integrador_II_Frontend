@@ -1,6 +1,7 @@
 import React from 'react';
 import { Lot } from '../../types/lot';
 import { SanitaryCertificate } from '../../types/certification';
+import { formatWeightQuantity } from '../../utils/numericInput';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Button } from '../ui/Button';
 import { TraceabilityQRCode } from './TraceabilityQRCode';
@@ -78,7 +79,7 @@ export const ExpedienteDigitalView: React.FC<ExpedienteDigitalViewProps> = ({
           <p className="text-base font-bold text-slate-900 print:text-black">{lot.production.productName}</p>
           <p className="text-xs text-slate-500 print:text-slate-600">
             Especie Científica: <span className="italic font-semibold text-slate-700 print:text-black">{lot.production.scientificName}</span> | 
-            Volumen: <span className="font-semibold text-slate-800 print:text-black">{lot.production.quantity} {lot.production.unit}</span>
+            Volumen: <span className="font-semibold text-slate-800 print:text-black">{formatWeightQuantity(lot.production.quantity)} {lot.production.unit}</span>
           </p>
           <p className="text-xs text-slate-500 print:text-slate-600">
             Registrado por: <span className="text-slate-700 font-medium print:text-black">{lot.createdBy}</span> el {new Date(lot.createdAt).toLocaleDateString()}

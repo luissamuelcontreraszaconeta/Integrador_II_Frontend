@@ -15,7 +15,7 @@ import { CancelLotModal } from '../../components/lots/CancelLotModal';
 import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { ApiError } from '../../services/apiClient';
 import { documentService, DOCUMENT_TYPE_OPTIONS } from '../../services/documentService';
-import { parseTemperatureInput, sanitizeDecimalInput } from '../../utils/numericInput';
+import { formatWeightQuantity, parseTemperatureInput, sanitizeDecimalInput } from '../../utils/numericInput';
 import { LotDocument } from '../../types/lot';
 import { SanitaryCertificate } from '../../types/certification';
 import {
@@ -116,6 +116,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
     lot.status === 'REJECTED';
 
   const isImmutableForCancel =
+    lot.status === 'REJECTED' ||
     lot.status === 'IN_CERTIFICATION' ||
     lot.status === 'CERTIFIED' ||
     lot.status === 'READY_FOR_DISPATCH' ||
@@ -290,7 +291,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
       {/* Header Command Bar */}
       <PageHeader
         title={`Lote Digital: ${lot.code}`}
-        subtitle={`${lot.production.productName} (${lot.production.quantity} ${lot.production.unit})`}
+        subtitle={`${lot.production.productName} (${formatWeightQuantity(lot.production.quantity)} ${lot.production.unit})`}
         breadcrumbs={[
           { label: 'Inicio', onClick: () => onNavigate('/dashboard') },
           { label: 'Lotes', onClick: () => onNavigate('/lots') },
@@ -524,8 +525,13 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
             <div>
               <span className="text-xs text-slate-500 uppercase font-semibold block">Volumen / Medida</span>
               <span className="font-semibold text-slate-900 font-mono">
-                {lot.production.quantity} {lot.production.unit}
+                {formatWeightQuantity(lot.production.quantity)} {lot.production.unit}
               </span>
+              {lot.production.unit === 'TN' && lot.production.netWeightKg !== undefined && (
+                <span className="block text-[11px] text-slate-500 font-mono">
+                  ({lot.production.netWeightKg.toLocaleString('en-US', { maximumFractionDigits: 3 })} kg)
+                </span>
+              )}
             </div>
             <div>
               <span className="text-xs text-slate-500 uppercase font-semibold block">Proveedor Pesquero</span>

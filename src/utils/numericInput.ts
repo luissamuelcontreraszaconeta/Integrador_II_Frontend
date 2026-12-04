@@ -73,3 +73,38 @@ export function parsePositiveNumberInput(
   }
   return { valid: true, value: parsed };
 }
+
+/**
+ * Convierte la cantidad mostrada en UI hacia la unidad canónica de almacenamiento (pesoNetoKg)
+ * evitando deriva de punto flotante IEEE-754 (p. ej. 19.99 * 1000).
+ */
+export function convertQuantityToNetWeightKg(quantity: number, unit: string): number {
+  if (!Number.isFinite(quantity) || quantity <= 0) return 0;
+  const normalizedUnit = (unit || 'TN').trim().toUpperCase();
+  if (normalizedUnit === 'TN' || normalizedUnit === 'TON' || normalizedUnit === 'TONELADAS') {
+    return Math.round(quantity * 1000 * 1000) / 1000;
+  }
+  return Math.round(quantity * 1000) / 1000;
+}
+
+/**
+ * Convierte desde la unidad canónica (pesoNetoKg) hacia la unidad de presentación (TN o KG)
+ * conservando precisión decimal sin redondear toneladas a enteros.
+ */
+export function convertNetWeightKgToQuantity(netWeightKg: number, unit: string): number {
+  if (!Number.isFinite(netWeightKg) || netWeightKg <= 0) return 0;
+  const normalizedUnit = (unit || 'TN').trim().toUpperCase();
+  if (normalizedUnit === 'TN' || normalizedUnit === 'TON' || normalizedUnit === 'TONELADAS') {
+    return Number((netWeightKg / 1000).toFixed(6));
+  }
+  return Number(netWeightKg.toFixed(3));
+}
+
+/**
+ * Formatea pesos/cantidades preservando hasta 3 decimales significativos sin ceros finales
+ * ni redondeo indebido (28.5 -> "28.5", 28.125 -> "28.125", 25 -> "25").
+ */
+export function formatWeightQuantity(quantity: number): string {
+  if (!Number.isFinite(quantity)) return '0';
+  return Number(quantity.toFixed(3)).toString();
+}

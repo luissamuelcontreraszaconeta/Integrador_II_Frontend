@@ -32,6 +32,7 @@ export interface ProductionInfo {
   productType: ProductType;
   scientificName: string;
   quantity: number;
+  netWeightKg?: number;
   unit: UnitType;
   registrationDate: string;
   supplier: string;
