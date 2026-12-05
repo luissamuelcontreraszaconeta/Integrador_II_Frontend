@@ -23,7 +23,10 @@ export const ValidationChecklist: React.FC<ValidationChecklistProps> = ({
   const hasQAConforme = Boolean(lot.qa && lot.qa.organolepticResult === 'CONFORME');
   const hasColdChainNormal =
     lot.coldChainLogs.length > 0 && !lot.coldChainLogs.some((c) => c.status === 'CRITICAL');
-  const hasDocs = lot.documents.length >= 2;
+  const validActiveDocs = lot.documents.filter(
+    (d) => d.active !== false && Boolean(d.hasPhysicalFile) && d.availabilityStatus !== 'UNAVAILABLE'
+  );
+  const hasDocs = validActiveDocs.length >= 2;
 
   const checks = [
     {
@@ -53,8 +56,8 @@ export const ValidationChecklist: React.FC<ValidationChecklistProps> = ({
       label: 'Documentos adjuntos obligatorios (DJ Origen, Pesaje)',
       status: hasDocs,
       detail: hasDocs
-        ? `${lot.documents.length} documentos adjuntos`
-        : 'Faltan documentos escaneados requeridos',
+        ? `${validActiveDocs.length} documentos activos con archivo adjunto`
+        : `${validActiveDocs.length} documento(s) activo(s) con archivo; se recomienda adjuntar Declaración Jurada de Origen y Ticket de Pesaje`,
     },
   ];
 

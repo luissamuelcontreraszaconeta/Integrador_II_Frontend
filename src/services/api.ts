@@ -73,21 +73,27 @@ function mapBackendLotToFrontend(raw: any): Lot {
     : [];
 
   const documents: LotDocument[] = Array.isArray(raw.documents)
-    ? raw.documents.map((d: any) => ({
-        id: String(d.id ?? `doc-${Math.random()}`),
-        name: d.name || d.nombre || 'Documento.pdf',
-        type: d.type || d.tipo || 'DECLARACION_JURADA',
-        uploadedAt: d.uploadedAt || d.fechaSubida || createdAt,
-        uploadedBy: d.uploadedBy || d.subidoPor || createdBy,
-        fileUrl: d.fileUrl || d.urlArchivo || '',
-        downloadUrl: d.downloadUrl || undefined,
-        size: d.size || 'Sin archivo',
-        required: d.required ?? false,
-        version: d.version ?? 1,
-        sha256: d.sha256,
-        active: d.active ?? true,
-        hasPhysicalFile: Boolean(d.hasPhysicalFile),
-      }))
+    ? raw.documents.map((d: any) => {
+        const hasPhysical = Boolean(d.hasPhysicalFile);
+        return {
+          id: String(d.id ?? `doc-${Math.random()}`),
+          name: d.name || d.nombre || 'Documento.pdf',
+          type: d.type || d.tipo || 'DECLARACION_JURADA',
+          uploadedAt: d.uploadedAt || d.fechaSubida || createdAt,
+          uploadedBy: d.uploadedBy || d.subidoPor || createdBy,
+          fileUrl: d.fileUrl || d.urlArchivo || '',
+          downloadUrl: d.downloadUrl || undefined,
+          size: d.size || 'Sin archivo',
+          required: d.required ?? false,
+          version: d.version ?? 1,
+          sha256: d.sha256,
+          active: d.active ?? true,
+          hasPhysicalFile: hasPhysical,
+          availabilityStatus: d.availabilityStatus || (hasPhysical ? 'UNCHECKED' : 'UNAVAILABLE'),
+          integrityStatus:
+            d.integrityStatus || (hasPhysical && d.sha256 ? 'UNCHECKED' : 'UNAVAILABLE'),
+        };
+      })
     : [];
 
   const defaultTimeline: Lot['timeline'] = [

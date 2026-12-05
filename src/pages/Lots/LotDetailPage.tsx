@@ -16,7 +16,12 @@ import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel'
 import { ApiError } from '../../services/apiClient';
 import { documentService, DOCUMENT_TYPE_OPTIONS } from '../../services/documentService';
 import { formatWeightQuantity, parseTemperatureInput, sanitizeDecimalInput } from '../../utils/numericInput';
-import { LotDocument } from '../../types/lot';
+import { resolveDocumentStatus } from '../../utils/documentStatus';
+import {
+  DocumentAvailabilityStatus,
+  DocumentIntegrityStatus,
+  LotDocument,
+} from '../../types/lot';
 import { SanitaryCertificate } from '../../types/certification';
 import {
   QrCode,
@@ -83,10 +88,21 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
   const [tempLoc, setTempLoc] = useState('Cámara N° 01 - Paita');
   const [isSavingTemp, setIsSavingTemp] = useState(false);
 
-  // Document upload & download state (BR-UAT-04)
+  // Document upload, download & on-demand verification state (BR-UAT-04 / OBS-RC3-01)
   const [docType, setDocType] = useState<string>('DECLARACION_JURADA');
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
+  const [verifyingDocId, setVerifyingDocId] = useState<string | null>(null);
+  const [docStatusOverrides, setDocStatusOverrides] = useState<
+    Record<
+      string,
+      {
+        availabilityStatus?: DocumentAvailabilityStatus;
+        integrityStatus?: DocumentIntegrityStatus;
+        detailMessage?: string;
+      }
+    >
+  >({});
   const docFileInputRef = useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
@@ -239,13 +255,109 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
     }
   };
 
+  const handleVerifyDoc = async (doc: LotDocument) => {
+    setOpError(null);
+    setOpSuccess(null);
+    setVerifyingDocId(doc.id);
+    try {
+      const res = await documentService.verifyLotDocument(doc.id);
+      setDocStatusOverrides((prev) => ({
+        ...prev,
+        [doc.id]: {
+          availabilityStatus: res.availabilityStatus,
+          integrityStatus: res.integrityStatus,
+          detailMessage: res.message,
+        },
+      }));
+      if (res.availabilityStatus === 'AVAILABLE' && res.integrityStatus === 'VERIFIED') {
+        setOpSuccess(`Documento "${doc.name}": disponible e integridad SHA-256 verificada.`);
+      } else {
+        setOpError({
+          message: res.message,
+          action: `Verificar disponibilidad e integridad de ${doc.name} (lote ${lot.code})`,
+          status:
+            res.availabilityStatus === 'STORAGE_UNAVAILABLE'
+              ? 503
+              : res.integrityStatus === 'COMPROMISED'
+              ? 409
+              : 404,
+        });
+      }
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      if (apiErr?.status === 503 || apiErr?.isNetworkError) {
+        setDocStatusOverrides((prev) => ({
+          ...prev,
+          [doc.id]: {
+            availabilityStatus: 'STORAGE_UNAVAILABLE',
+            integrityStatus: 'STORAGE_UNAVAILABLE',
+            detailMessage: 'Almacenamiento temporalmente inaccesible.',
+          },
+        }));
+      }
+      setOpError({
+        message: apiErr?.message || `No se pudo verificar el documento "${doc.name}".`,
+        action: `Verificar documento ${doc.name} del lote ${lot.code}`,
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
+    } finally {
+      setVerifyingDocId(null);
+    }
+  };
+
+  const handleRegularizeDoc = (doc: LotDocument) => {
+    setDocType(doc.type || 'DECLARACION_JURADA');
+    setOpError(null);
+    setOpSuccess(
+      `Seleccione el archivo PDF real para regularizar "${doc.name}" como nueva versión (${doc.type}). El registro histórico se conservará intacto.`
+    );
+    setTimeout(() => docFileInputRef.current?.click(), 50);
+  };
+
   const handleDownloadDoc = async (doc: LotDocument) => {
     setOpError(null);
     setDownloadingDocId(doc.id);
     try {
-      await documentService.downloadLotDocument(doc);
+      const result = await documentService.downloadLotDocument(doc);
+      setDocStatusOverrides((prev) => ({
+        ...prev,
+        [doc.id]: {
+          availabilityStatus: result.availabilityStatus,
+          integrityStatus: result.integrityStatus,
+        },
+      }));
     } catch (err: unknown) {
       const apiErr = err as ApiError;
+      if (apiErr?.status === 404) {
+        setDocStatusOverrides((prev) => ({
+          ...prev,
+          [doc.id]: {
+            availabilityStatus: 'UNAVAILABLE',
+            integrityStatus: 'UNAVAILABLE',
+            detailMessage: 'Archivo físico no encontrado en almacenamiento persistente.',
+          },
+        }));
+      } else if (apiErr?.status === 409) {
+        setDocStatusOverrides((prev) => ({
+          ...prev,
+          [doc.id]: {
+            availabilityStatus: 'AVAILABLE',
+            integrityStatus: 'COMPROMISED',
+            detailMessage: 'El archivo descargado no coincide con el hash SHA-256 registrado.',
+          },
+        }));
+      } else if (apiErr?.status === 503 || apiErr?.isNetworkError) {
+        setDocStatusOverrides((prev) => ({
+          ...prev,
+          [doc.id]: {
+            availabilityStatus: 'STORAGE_UNAVAILABLE',
+            integrityStatus: 'STORAGE_UNAVAILABLE',
+            detailMessage: 'Almacenamiento temporalmente inaccesible.',
+          },
+        }));
+      }
       setOpError({
         message: apiErr?.message || `No se pudo descargar el documento "${doc.name}".`,
         action: `Descargar documento ${doc.name} del lote ${lot.code}`,
@@ -742,13 +854,21 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
           ) : (
             <div className="divide-y divide-slate-100">
               {lot.documents.map((doc) => {
-                const canDownload = Boolean(doc.hasPhysicalFile);
+                const override = docStatusOverrides[doc.id];
+                const resolved = resolveDocumentStatus(doc, override);
+                const toneClasses: Record<string, string> = {
+                  emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                  amber: 'bg-amber-50 text-amber-800 border-amber-200',
+                  rose: 'bg-rose-50 text-rose-700 border-rose-200',
+                  orange: 'bg-orange-50 text-orange-800 border-orange-200',
+                  slate: 'bg-slate-50 text-slate-600 border-slate-200',
+                };
                 return (
                   <div key={doc.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                     <div className="flex items-start gap-3 min-w-0">
                       <FileText className="w-5 h-5 text-[#0F6CBD] shrink-0 mt-0.5" />
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-slate-800 truncate">{doc.name}</span>
                           <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] font-semibold">
                             {doc.type} • v{doc.version ?? 1}
@@ -758,20 +878,55 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
                               Versión archivada
                             </span>
                           )}
-                          {doc.sha256 && canDownload && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">
-                              <FileCheck className="w-3 h-3" />
-                              SHA-256: {doc.sha256.slice(0, 10)}...
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${toneClasses[resolved.availabilityBadge.tone]}`}
+                            title={resolved.availabilityBadge.title}
+                          >
+                            {resolved.availability === 'AVAILABLE' ? (
+                              <CheckCircle2 className="w-3 h-3" />
+                            ) : resolved.availability === 'UNAVAILABLE' || resolved.availability === 'STORAGE_UNAVAILABLE' ? (
+                              <AlertTriangle className="w-3 h-3" />
+                            ) : null}
+                            {resolved.availabilityBadge.label}
+                          </span>
+                          {resolved.integrityBadge && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] ${toneClasses[resolved.integrityBadge.tone]}`}
+                              title={resolved.integrityBadge.title}
+                            >
+                              {resolved.integrity === 'VERIFIED' ? (
+                                <FileCheck className="w-3 h-3" />
+                              ) : resolved.integrity === 'COMPROMISED' ? (
+                                <AlertTriangle className="w-3 h-3" />
+                              ) : null}
+                              {resolved.integrityBadge.label}
                             </span>
                           )}
                         </div>
                         <span className="text-[11px] text-slate-500 block mt-0.5">
                           Subido por {doc.uploadedBy} el {new Date(doc.uploadedAt).toLocaleDateString()} ({doc.size})
                         </span>
+                        {override?.detailMessage && (
+                          <span className="text-[11px] text-slate-600 block mt-0.5">
+                            {override.detailMessage}
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <div className="shrink-0">
-                      {canDownload ? (
+                    <div className="shrink-0 flex flex-wrap items-center gap-2">
+                      {resolved.canVerify && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          type="button"
+                          isLoading={verifyingDocId === doc.id}
+                          onClick={() => handleVerifyDoc(doc)}
+                          icon={<ShieldCheck className="w-3.5 h-3.5" />}
+                        >
+                          Verificar
+                        </Button>
+                      )}
+                      {resolved.canDownload && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -782,14 +937,18 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
                         >
                           Descargar
                         </Button>
-                      ) : (
-                        <span
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium"
-                          title="Registro documental heredado sin archivo físico almacenado"
+                      )}
+                      {resolved.canRegularize && canUploadDocs && (
+                        <Button
+                          variant="teal"
+                          size="sm"
+                          type="button"
+                          disabled={isUploadingDoc}
+                          onClick={() => handleRegularizeDoc(doc)}
+                          icon={<Upload className="w-3.5 h-3.5" />}
                         >
-                          <AlertTriangle className="w-3.5 h-3.5" />
-                          Sin archivo físico
-                        </span>
+                          Regularizar (nueva versión)
+                        </Button>
                       )}
                     </div>
                   </div>

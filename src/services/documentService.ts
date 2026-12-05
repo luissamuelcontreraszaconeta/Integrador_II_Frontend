@@ -1,7 +1,21 @@
 import { apiRequest, ApiError } from './apiClient';
 import { API_BASE_URL } from './apiConfig';
 import { authService } from '../auth/auth.service';
-import { LotDocument } from '../types/lot';
+import {
+  DocumentAvailabilityStatus,
+  DocumentIntegrityStatus,
+  LotDocument,
+} from '../types/lot';
+
+export interface DocumentVerificationResult {
+  documentId: number;
+  name: string;
+  availabilityStatus: DocumentAvailabilityStatus;
+  integrityStatus: DocumentIntegrityStatus;
+  registeredSha256?: string | null;
+  computedSha256?: string | null;
+  message: string;
+}
 
 const TOKEN_KEY = 'exportrace_jwt_token';
 
@@ -56,10 +70,20 @@ export const documentService = {
       sha256: raw.sha256,
       active: raw.active ?? true,
       hasPhysicalFile: Boolean(raw.hasPhysicalFile ?? true),
+      availabilityStatus: raw.availabilityStatus || 'UNCHECKED',
+      integrityStatus: raw.integrityStatus || (raw.sha256 ? 'UNCHECKED' : 'UNAVAILABLE'),
     };
   },
 
-  downloadLotDocument: async (doc: Pick<LotDocument, 'id' | 'name' | 'downloadUrl' | 'fileUrl'>): Promise<void> => {
+  verifyLotDocument: async (docId: string | number): Promise<DocumentVerificationResult> => {
+    return apiRequest<DocumentVerificationResult>(`/documents/${docId}/verify`, {
+      method: 'GET',
+    });
+  },
+
+  downloadLotDocument: async (
+    doc: Pick<LotDocument, 'id' | 'name' | 'downloadUrl' | 'fileUrl'>
+  ): Promise<{ availabilityStatus: DocumentAvailabilityStatus; integrityStatus: DocumentIntegrityStatus }> => {
     const endpoint = doc.id && /^\d+$/.test(String(doc.id))
       ? `${API_BASE_URL}/documents/${doc.id}/download`
       : doc.downloadUrl
@@ -111,6 +135,8 @@ export const documentService = {
       throw apiErr;
     }
 
+    const availabilityHeader = (response.headers.get('X-Document-Availability') || 'AVAILABLE') as DocumentAvailabilityStatus;
+    const integrityHeader = (response.headers.get('X-Document-Integrity') || 'VERIFIED') as DocumentIntegrityStatus;
     const blob = await response.blob();
     const filename = extractFilenameFromContentDisposition(
       response.headers.get('Content-Disposition'),
@@ -127,5 +153,9 @@ export const documentService = {
     } finally {
       URL.revokeObjectURL(objectUrl);
     }
+    return {
+      availabilityStatus: availabilityHeader,
+      integrityStatus: integrityHeader,
+    };
   },
 };

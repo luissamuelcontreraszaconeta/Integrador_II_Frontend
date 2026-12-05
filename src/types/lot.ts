@@ -90,6 +90,19 @@ export interface ValidationResult {
   observations: string[];
 }
 
+export type DocumentAvailabilityStatus =
+  | 'AVAILABLE'
+  | 'UNAVAILABLE'
+  | 'UNCHECKED'
+  | 'STORAGE_UNAVAILABLE';
+
+export type DocumentIntegrityStatus =
+  | 'VERIFIED'
+  | 'UNCHECKED'
+  | 'COMPROMISED'
+  | 'UNAVAILABLE'
+  | 'STORAGE_UNAVAILABLE';
+
 export interface LotDocument {
   id: string;
   name: string;
@@ -104,6 +117,8 @@ export interface LotDocument {
   sha256?: string;
   active?: boolean;
   hasPhysicalFile?: boolean;
+  availabilityStatus?: DocumentAvailabilityStatus;
+  integrityStatus?: DocumentIntegrityStatus;
 }
 
 export interface Lot {
