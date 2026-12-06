@@ -130,3 +130,101 @@ export function resolveDocumentStatus(
     canRegularize: availability === 'UNAVAILABLE' || integrity === 'COMPROMISED',
   };
 }
+
+export const REQUIRED_CERTIFICATION_DOC_TYPES = [
+  { type: 'DECLARACION_JURADA', label: 'Declaración Jurada de Origen' },
+  { type: 'TICKET_PESAJE', label: 'Ticket de Pesaje' },
+] as const;
+
+export interface MandatoryDocumentsEvaluation {
+  compliant: boolean;
+  storageTemporarilyUnavailable: boolean;
+  hasDeclaracionJurada: boolean;
+  hasTicketPesaje: boolean;
+  missingOrInvalidLabels: string[];
+  summary: string;
+}
+
+/**
+ * Regla documental P0 centralizada en cliente (OBS-RC3-02 Opción A):
+ * Exige al menos una versión activa con archivo físico válido (no UNAVAILABLE ni COMPROMISED)
+ * para DECLARACION_JURADA y para TICKET_PESAJE. Dos documentos del mismo tipo NO satisfacen el requisito.
+ */
+export function evaluateRequiredCertificationDocuments(
+  documents: Pick<
+    LotDocument,
+    'type' | 'active' | 'hasPhysicalFile' | 'sha256' | 'availabilityStatus' | 'integrityStatus'
+  >[]
+): MandatoryDocumentsEvaluation {
+  const activeDocs = (documents || []).filter((d) => d.active !== false);
+  let storageTemporarilyUnavailable = false;
+  const missingOrInvalidLabels: string[] = [];
+
+  const checkType = (reqType: string, label: string): boolean => {
+    const matching = activeDocs.filter(
+      (d) => (d.type || '').trim().toUpperCase() === reqType
+    );
+    if (matching.length === 0) {
+      missingOrInvalidLabels.push(`${label} (faltante)`);
+      return false;
+    }
+
+    let sawStorageOutage = false;
+    let sawCompromised = false;
+    let sawUnavailable = false;
+
+    for (const doc of matching) {
+      const resolved = resolveDocumentStatus(doc);
+      if (
+        resolved.availability === 'STORAGE_UNAVAILABLE' ||
+        resolved.integrity === 'STORAGE_UNAVAILABLE'
+      ) {
+        sawStorageOutage = true;
+        storageTemporarilyUnavailable = true;
+        continue;
+      }
+      if (resolved.integrity === 'COMPROMISED') {
+        sawCompromised = true;
+        continue;
+      }
+      if (resolved.availability === 'UNAVAILABLE' || !doc.hasPhysicalFile || !doc.sha256) {
+        sawUnavailable = true;
+        continue;
+      }
+      return true;
+    }
+
+    if (sawStorageOutage) {
+      missingOrInvalidLabels.push(`${label} (almacenamiento temporalmente inaccesible)`);
+    } else if (sawCompromised) {
+      missingOrInvalidLabels.push(`${label} (integridad SHA-256 comprometida)`);
+    } else if (sawUnavailable) {
+      missingOrInvalidLabels.push(`${label} (archivo físico no disponible)`);
+    } else {
+      missingOrInvalidLabels.push(`${label} (no válido)`);
+    }
+    return false;
+  };
+
+  const hasDeclaracionJurada = checkType('DECLARACION_JURADA', 'Declaración Jurada de Origen');
+  const hasTicketPesaje = checkType('TICKET_PESAJE', 'Ticket de Pesaje');
+  const compliant = hasDeclaracionJurada && hasTicketPesaje && !storageTemporarilyUnavailable;
+
+  let summary: string;
+  if (compliant) {
+    summary = 'Expediente completo: Declaración Jurada de Origen y Ticket de Pesaje activos (el backend verifica disponibilidad e integridad SHA-256 al certificar).';
+  } else if (storageTemporarilyUnavailable) {
+    summary = 'Almacenamiento temporalmente inaccesible: no es posible verificar la documentación obligatoria sin marcar archivos como perdidos.';
+  } else {
+    summary = `Pendiente: ${missingOrInvalidLabels.join(' · ')}.`;
+  }
+
+  return {
+    compliant,
+    storageTemporarilyUnavailable,
+    hasDeclaracionJurada,
+    hasTicketPesaje,
+    missingOrInvalidLabels,
+    summary,
+  };
+}

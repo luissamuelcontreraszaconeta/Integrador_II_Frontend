@@ -2,6 +2,7 @@ import React from 'react';
 import { Lot } from '../../types/lot';
 import { Button } from '../ui/Button';
 import { AlertCard } from '../ui/AlertCard';
+import { evaluateRequiredCertificationDocuments } from '../../utils/documentStatus';
 import { CheckCircle2, XCircle, ShieldCheck, Send, BellRing } from 'lucide-react';
 
 interface ValidationChecklistProps {
@@ -23,10 +24,8 @@ export const ValidationChecklist: React.FC<ValidationChecklistProps> = ({
   const hasQAConforme = Boolean(lot.qa && lot.qa.organolepticResult === 'CONFORME');
   const hasColdChainNormal =
     lot.coldChainLogs.length > 0 && !lot.coldChainLogs.some((c) => c.status === 'CRITICAL');
-  const validActiveDocs = lot.documents.filter(
-    (d) => d.active !== false && Boolean(d.hasPhysicalFile) && d.availabilityStatus !== 'UNAVAILABLE'
-  );
-  const hasDocs = validActiveDocs.length >= 2;
+  const docEval = evaluateRequiredCertificationDocuments(lot.documents);
+  const hasDocs = docEval.compliant;
 
   const checks = [
     {
@@ -53,11 +52,9 @@ export const ValidationChecklist: React.FC<ValidationChecklistProps> = ({
         : 'Alerta: Lectura térmica superior a -18°C',
     },
     {
-      label: 'Documentos adjuntos obligatorios (DJ Origen, Pesaje)',
+      label: 'Documentos obligatorios (Declaración Jurada + Ticket de Pesaje)',
       status: hasDocs,
-      detail: hasDocs
-        ? `${validActiveDocs.length} documentos activos con archivo adjunto`
-        : `${validActiveDocs.length} documento(s) activo(s) con archivo; se recomienda adjuntar Declaración Jurada de Origen y Ticket de Pesaje`,
+      detail: docEval.summary,
     },
   ];
 

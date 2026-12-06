@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { resolveDocumentStatus } from '../src/utils/documentStatus';
+import {
+  evaluateRequiredCertificationDocuments,
+  resolveDocumentStatus,
+} from '../src/utils/documentStatus';
 
 describe('OBS-RC3-01 — Estados semánticos de disponibilidad e integridad documental', () => {
   it('muestra disponibilidad e integridad NO comprobadas en tono neutro cuando solo existen metadatos', () => {
@@ -83,5 +86,66 @@ describe('OBS-RC3-01 — Estados semánticos de disponibilidad e integridad docu
     expect(res.integrityBadge?.tone).toBe('orange');
     expect(res.canVerify).toBe(true);
     expect(res.canRegularize).toBe(false);
+  });
+});
+
+describe('OBS-RC3-02 (Opción A) — Regla documental P0 (DECLARACION_JURADA + TICKET_PESAJE)', () => {
+  const validDj = {
+    type: 'DECLARACION_JURADA',
+    active: true,
+    hasPhysicalFile: true,
+    sha256: '19e912d2dd3c3e299641c35d30cf3e924daa32a47c3ba14a551585762c4a6334',
+    availabilityStatus: 'UNCHECKED' as const,
+    integrityStatus: 'UNCHECKED' as const,
+  };
+  const validTp = {
+    type: 'TICKET_PESAJE',
+    active: true,
+    hasPhysicalFile: true,
+    sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    availabilityStatus: 'AVAILABLE' as const,
+    integrityStatus: 'VERIFIED' as const,
+  };
+
+  it('rechaza ausencia de documentos, un solo tipo o dos documentos del mismo tipo', () => {
+    expect(evaluateRequiredCertificationDocuments([]).compliant).toBe(false);
+    expect(evaluateRequiredCertificationDocuments([validDj]).compliant).toBe(false);
+    expect(evaluateRequiredCertificationDocuments([validTp]).compliant).toBe(false);
+    expect(evaluateRequiredCertificationDocuments([validDj, { ...validDj }]).compliant).toBe(false);
+  });
+
+  it('rechaza documentos inactivos, sin archivo físico o corruptos', () => {
+    expect(
+      evaluateRequiredCertificationDocuments([validDj, { ...validTp, active: false }]).compliant
+    ).toBe(false);
+    expect(
+      evaluateRequiredCertificationDocuments([
+        validDj,
+        { ...validTp, availabilityStatus: 'UNAVAILABLE' },
+      ]).compliant
+    ).toBe(false);
+    expect(
+      evaluateRequiredCertificationDocuments([
+        validDj,
+        { ...validTp, integrityStatus: 'COMPROMISED' },
+      ]).compliant
+    ).toBe(false);
+  });
+
+  it('distingue almacenamiento temporalmente inaccesible sin marcar el archivo como perdido', () => {
+    const res = evaluateRequiredCertificationDocuments([
+      validDj,
+      { ...validTp, availabilityStatus: 'STORAGE_UNAVAILABLE', integrityStatus: 'STORAGE_UNAVAILABLE' },
+    ]);
+    expect(res.compliant).toBe(false);
+    expect(res.storageTemporarilyUnavailable).toBe(true);
+    expect(res.summary).toContain('temporalmente inaccesible');
+  });
+
+  it('aprueba cuando existen versiones activas y válidas de DECLARACION_JURADA y TICKET_PESAJE', () => {
+    const res = evaluateRequiredCertificationDocuments([validDj, validTp]);
+    expect(res.compliant).toBe(true);
+    expect(res.hasDeclaracionJurada).toBe(true);
+    expect(res.hasTicketPesaje).toBe(true);
   });
 });

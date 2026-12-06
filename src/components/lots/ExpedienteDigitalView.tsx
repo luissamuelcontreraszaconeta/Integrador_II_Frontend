@@ -2,6 +2,10 @@ import React from 'react';
 import { Lot } from '../../types/lot';
 import { SanitaryCertificate } from '../../types/certification';
 import { formatWeightQuantity } from '../../utils/numericInput';
+import {
+  evaluateRequiredCertificationDocuments,
+  resolveDocumentStatus,
+} from '../../utils/documentStatus';
 import { StatusBadge } from '../ui/StatusBadge';
 import { Button } from '../ui/Button';
 import { TraceabilityQRCode } from './TraceabilityQRCode';
@@ -211,10 +215,70 @@ export const ExpedienteDigitalView: React.FC<ExpedienteDigitalViewProps> = ({
         )}
       </div>
 
-      {/* Section 4: Certificación SANIPES */}
+      {/* Section 4: Expediente Documental Obligatorio (OBS-RC3-01 / OBS-RC3-02) */}
       <div className="space-y-3">
         <h3 className="text-sm font-bold uppercase tracking-wider text-[#0F6CBD] border-b border-slate-200 pb-1.5 print:text-black print:border-black">
-          4. Estado de Certificación Sanitaria Oficial SANIPES
+          4. Expediente Documental Obligatorio (DJ Origen + Ticket de Pesaje)
+        </h3>
+        {(() => {
+          const docEval = evaluateRequiredCertificationDocuments(lot.documents);
+          const activeDocs = lot.documents.filter((d) => d.active !== false);
+          return (
+            <div className="space-y-2.5 text-xs">
+              <div
+                className={`p-3 rounded-lg border ${
+                  docEval.compliant
+                    ? 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
+                    : docEval.storageTemporarilyUnavailable
+                    ? 'bg-orange-50/70 border-orange-200 text-orange-900'
+                    : 'bg-amber-50/70 border-amber-200 text-amber-900'
+                }`}
+              >
+                <span className="font-bold block">
+                  {docEval.compliant
+                    ? 'Requisitos documentales P0 completos (Declaración Jurada + Ticket de Pesaje)'
+                    : 'Requisitos documentales P0 pendientes'}
+                </span>
+                <span className="block mt-0.5">{docEval.summary}</span>
+              </div>
+              {activeDocs.length > 0 ? (
+                <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/50">
+                  {activeDocs.map((doc) => {
+                    const resolved = resolveDocumentStatus(doc);
+                    return (
+                      <div key={doc.id} className="p-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-semibold text-slate-800">{doc.name}</span>
+                          <span className="ml-2 font-mono text-[10px] text-slate-500">
+                            {doc.type} • v{doc.version ?? 1}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 font-semibold">
+                            {resolved.availabilityBadge.label}
+                          </span>
+                          {resolved.integrityBadge && (
+                            <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-mono">
+                              {resolved.integrityBadge.label}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-amber-600 italic">Sin documentos activos registrados.</p>
+              )}
+            </div>
+          );
+        })()}
+      </div>
+
+      {/* Section 5: Certificación SANIPES */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-bold uppercase tracking-wider text-[#0F6CBD] border-b border-slate-200 pb-1.5 print:text-black print:border-black">
+          5. Estado de Certificación Sanitaria Oficial SANIPES
         </h3>
         {certificate ? (
           <div className="p-4 bg-teal-50/50 border border-teal-200 rounded-lg text-xs space-y-2 print:bg-slate-50 print:border-slate-300">
