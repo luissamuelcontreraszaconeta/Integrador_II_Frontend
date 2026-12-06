@@ -33,7 +33,7 @@ Todas las versiones han sido verificadas directamente contra [`package.json`](./
 | **Recharts** | `recharts` | `^3.10.1` | Gráficos interactivos de perfiles térmicos de cadena de frío y métricas ejecutivas. |
 | **QRCode React** | `qrcode.react` | `^4.2.0` | Generación vectorial (`QRCodeSVG`) de etiquetas QR de trazabilidad por lote. |
 | **Oxlint** | `oxlint` | `^1.79.0` | Linter estático de alto rendimiento para TypeScript/React. |
-| **Vitest & Testing Library** | `vitest`, `@testing-library/react`, `jsdom` | `^5.1.2` / `^16.3.3` / `^31.0.1` | Suite automatizada de pruebas unitarias y de componentes (`npm run test`) para `BR-UAT-06`, precisión de pesos y recuperación `BR-UAT-07`. |
+| **Vitest & Testing Library** | `vitest`, `@testing-library/react`, `jsdom` | `^5.1.2` / `^16.3.3` / `^31.0.1` | Suite automatizada de `24` pruebas unitarias y de componentes (`npm run test`) para `BR-UAT-06`, precisión de pesos, recuperación `BR-UAT-07` y estados/reglas documentales (`OBS-RC3-01` / `OBS-RC3-02`). |
 | **Node.js (CI)** | Runtime en GitHub Actions | `24` | Entorno de instalación reproducible (`npm ci`) y compilación en CI. |
 
 ---
@@ -126,10 +126,10 @@ exportrace-ica-frontend/
 │   │   └── Unauthorized/                       # UnauthorizedPage
 │   ├── services/                               # apiConfig, apiClient, documentService, adminService, superAdminService, incidentService, serviceRequestService, notificationService
 │   ├── types/                                  # Contratos TypeScript (incident.ts, serviceRequest.ts, lot.ts, admin.ts)
-│   ├── utils/                                  # numericInput.ts (entrada decimal segura BR-UAT-06 y conversión exacta kg/TN)
+│   ├── utils/                                  # numericInput.ts (BR-UAT-06 y conversión exacta kg/TN), documentStatus.ts (OBS-RC3-01 y regla P0 OBS-RC3-02)
 │   ├── App.tsx                                 # Enrutador SPA principal, protección RBAC y ErrorBoundary por módulo
 │   └── main.tsx                                # Punto de entrada React 19 con ErrorBoundary raíz
-├── tests/                                      # Suite Vitest (numericInput.test.ts, errorRecovery.test.tsx)
+├── tests/                                      # Suite Vitest (numericInput.test.ts, errorRecovery.test.tsx, documentStatus.test.ts — 24 tests)
 ├── .env.example                                # Plantilla de variables de entorno Vite sin secretos
 ├── package.json                                # Dependencias y scripts npm
 ├── render.yaml                                 # Especificación declarativa Render Static Site (rewrite /* -> /index.html)
@@ -300,7 +300,9 @@ En `/support/catalog` (`ServiceCatalogPage.tsx`), `/support/requests` (`MyServic
   - `IncidentErrorPanel` integra la misma recuperación contextual dentro de formularios y operaciones de lotes, documentos, QA y soporte.
 - **Ciclo de Vida de Lotes, Evidencias y Precisión Numérica (`BR-UAT-01` a `BR-UAT-06`)**:
   - Alta de lotes limpia (sin temperaturas ni documentos sintéticos), edición controlada con bloqueo optimista (`EditLotModal`) y anulación lógica auditada (`CancelLotModal`, bloqueada en UI y backend para lotes `REJECTED`, `IN_CERTIFICATION`, `CERTIFIED`, `READY_FOR_DISPATCH`, `DISPATCHED` y `CANCELLED` para todos los roles).
-  - Carga y descarga binaria autenticada de PDFs (`documentService.uploadLotDocument` / `downloadLotDocument`) y galería autenticada de evidencias QA (`QaEvidenceGallery`) con verificación de integridad SHA-256.
+  - Carga y descarga binaria autenticada de PDFs (`documentService.uploadLotDocument` / `downloadLotDocument`), verificación real bajo demanda (`GET /api/documents/{id}/verify`) con diferenciación honesta de disponibilidad e integridad (`OBS-RC3-01`: *Disponibilidad no comprobada*, *Archivo disponible*, *Integridad verificada*, *Archivo no disponible*, *Integridad comprometida*, *Almacenamiento temporalmente no disponible*) y regularización mediante nueva versión sin borrado histórico.
+  - Regla documental obligatoria P0 (`OBS-RC3-02`, Opción A) sincronizada con el backend en `ValidationChecklist` y `ExpedienteDigitalView`: exige versiones activas, disponibles e íntegras de ambos tipos obligatorios (`DECLARACION_JURADA` y `TICKET_PESAJE`).
+  - Galería autenticada de evidencias QA (`QaEvidenceGallery`) con verificación criptográfica SHA-256.
   - Entrada numérica decimal segura (`src/utils/numericInput.ts`): permite borrar y escribir valores negativos/decimales sin insertar `"0"` automáticamente, y conserva precisión decimal en pesos (`28.5 TN`, `28.125 TN`, enteros y `KG`) sincronizada con `pesoNetoKg` canónico sin redondeos indebidos.
 - **Centro de Notificaciones (`NotificationBell.tsx` y `NotificationsPage.tsx`)**: Consulta periódicamente `GET /api/notifications/unread-count` y `GET /api/notifications`, mostrando alertas operativas (cadena de frío, inspecciones QA, certificaciones SANIPES, cambios de estado de tickets) con marcado individual (`PATCH /api/notifications/{id}/read`) o masivo (`PATCH /api/notifications/read-all`).
 
@@ -340,8 +342,8 @@ El repositorio incluye [`render.yaml`](./render.yaml) preconfigurado para desple
 | Actividad / Componente | Estado Real Actual | Detalle |
 | :--- | :--- | :--- |
 | **Despliegue base `v1.0.0-rc.2` en Render Static Site** | **EN OPERACIÓN (`PASS`)** | Conectado a `exportrace-backend` sobre MySQL 8.0.46 (SmarterASP.NET) y Jira Service Management Cloud. |
-| **Cierre UAT `v1.0.0-rc.3` (`BR-UAT-01`..`07` + precisión de pesos + bloqueo `REJECTED -> CANCELLED`)** | **COMPLETADO EN RAMA LOCAL (`fix/uat-rc3-closure`)** | Suite Vitest aprobada, `npm run build` (`tsc -b && vite build`) y `npm run lint` (`oxlint`) con `0` errores, y validación visual UAT completada. Pendiente de autorización explícita para `push`, PR, merge, tag `v1.0.0-rc.3` y despliegue en Render. |
-| **Persistencia de binarios en la nube (Cloudflare R2)** | **ADAPTADOR LISTO EN BACKEND / PENDIENTE DE ACTIVACIÓN EN RENDER** | Mientras el backend opere con `STORAGE_PROVIDER=local` en Render Free, los archivos subidos al contenedor son efímeros ante redespliegues; la activación de `STORAGE_PROVIDER=s3` (Cloudflare R2) se ejecutará tras la prueba de laboratorio y revisión de metadatos históricos. |
+| **Cierre UAT `v1.0.0-rc.3` (`BR-UAT-01`..`07`, precisión de pesos, `REJECTED -> CANCELLED`, `OBS-RC3-01`, `OBS-RC3-02`)** | **COMPLETADO Y VERIFICADO EN RAMA LOCAL (`fix/uat-rc3-closure`)** | Suite Vitest (`24/24` aprobadas), `npm run build` (`tsc -b && vite build`) y `npm run lint` (`oxlint`) con `0` errores, y evidencias visuales UAT actualizadas. Listo para autorización de publicación `v1.0.0-rc.3`. |
+| **Persistencia de binarios en la nube (Cloudflare R2)** | **VALIDADO EN LABORATORIO (`12/12 PASS`) / LISTO PARA PRODUCCIÓN (`exportrace-prod-files`)** | Integración real Cloudflare R2 validada (`R2-01`..`R2-12`). En despliegue productivo `v1.0.0-rc.3` se publicará junto con `STORAGE_PROVIDER=s3` sobre bucket dedicado `exportrace-prod-files` previa conservación de archivos históricos recuperables. |
 | **Certificado TLS MySQL con SAN (`VERIFY_IDENTITY`)** | **PENDIENTE DEL PROVEEDOR (BACKEND)** | El backend opera sobre `TLSv1.3` con `sslMode=REQUIRED` como excepción temporal académica mientras SmarterASP.NET emite certificado con SAN. |
 
 ### Documentación Técnica Complementaria en [`docs/`](./docs/)
