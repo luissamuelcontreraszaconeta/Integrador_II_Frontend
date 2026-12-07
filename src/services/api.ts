@@ -96,6 +96,13 @@ function mapBackendLotToFrontend(raw: any): Lot {
           version: d.version ?? 1,
           sha256: d.sha256,
           active: d.active ?? true,
+          documentStatus: d.documentStatus || (d.active === false ? 'SUPERSEDED' : 'ACTIVE'),
+          annulledReason: d.annulledReason || undefined,
+          annulledBy: d.annulledBy || undefined,
+          annulledRole: d.annulledRole || undefined,
+          annulledAt: d.annulledAt || undefined,
+          lockVersion: d.lockVersion ?? 0,
+          operationalDownloadAllowed: d.operationalDownloadAllowed ?? (d.documentStatus !== 'ANNULLED' && hasPhysical),
           hasPhysicalFile: hasPhysical,
           availabilityStatus: d.availabilityStatus || (hasPhysical ? 'UNCHECKED' : 'UNAVAILABLE'),
           integrityStatus:

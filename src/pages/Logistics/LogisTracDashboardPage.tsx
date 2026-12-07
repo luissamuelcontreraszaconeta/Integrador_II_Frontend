@@ -6,7 +6,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { Lot } from '../../types/lot';
 import { getColdChainEvaluation } from '../../utils/coldChainStatus';
-import { evaluateRequiredCertificationDocuments } from '../../utils/documentStatus';
+import { evaluateRequiredCertificationDocuments, getDocumentLifecycleStatus } from '../../utils/documentStatus';
 import { CheckCircle2, XCircle, Clock, Eye, Award, Truck } from 'lucide-react';
 
 interface LogisTracDashboardPageProps {
@@ -91,7 +91,9 @@ export const LogisTracDashboardPage: React.FC<LogisTracDashboardPageProps> = ({ 
       header: 'Documentación',
       cell: (item) => {
         const docEval = evaluateRequiredCertificationDocuments(item.documents);
-        const activeDocsCount = (item.documents || []).filter((d) => d.active !== false).length;
+        const activeDocsCount = (item.documents || []).filter(
+          (d) => d.active !== false && getDocumentLifecycleStatus(d) === 'ACTIVE'
+        ).length;
         return docEval.compliant ? (
           <span className="inline-flex items-center gap-1 text-emerald-600 font-bold text-xs" title={docEval.summary}>
             <CheckCircle2 className="w-3.5 h-3.5" /> Completa ({activeDocsCount})

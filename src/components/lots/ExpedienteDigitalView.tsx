@@ -4,6 +4,7 @@ import { SanitaryCertificate } from '../../types/certification';
 import { formatWeightQuantity } from '../../utils/numericInput';
 import {
   evaluateRequiredCertificationDocuments,
+  getDocumentLifecycleStatus,
   resolveDocumentStatus,
 } from '../../utils/documentStatus';
 import { StatusBadge } from '../ui/StatusBadge';
@@ -222,7 +223,9 @@ export const ExpedienteDigitalView: React.FC<ExpedienteDigitalViewProps> = ({
         </h3>
         {(() => {
           const docEval = evaluateRequiredCertificationDocuments(lot.documents);
-          const activeDocs = lot.documents.filter((d) => d.active !== false);
+          const activeDocs = lot.documents.filter(
+            (d) => d.active !== false && getDocumentLifecycleStatus(d) === 'ACTIVE'
+          );
           return (
             <div className="space-y-2.5 text-xs">
               <div

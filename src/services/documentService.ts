@@ -4,12 +4,14 @@ import { authService } from '../auth/auth.service';
 import {
   DocumentAvailabilityStatus,
   DocumentIntegrityStatus,
+  DocumentLifecycleStatus,
   LotDocument,
 } from '../types/lot';
 
 export interface DocumentVerificationResult {
   documentId: number;
   name: string;
+  documentStatus?: DocumentLifecycleStatus;
   availabilityStatus: DocumentAvailabilityStatus;
   integrityStatus: DocumentIntegrityStatus;
   registeredSha256?: string | null;
@@ -69,9 +71,54 @@ export const documentService = {
       version: raw.version ?? 1,
       sha256: raw.sha256,
       active: raw.active ?? true,
+      documentStatus: raw.documentStatus || 'ACTIVE',
+      annulledReason: raw.annulledReason || undefined,
+      annulledBy: raw.annulledBy || undefined,
+      annulledRole: raw.annulledRole || undefined,
+      annulledAt: raw.annulledAt || undefined,
+      lockVersion: raw.lockVersion ?? 0,
+      operationalDownloadAllowed: raw.operationalDownloadAllowed ?? true,
       hasPhysicalFile: Boolean(raw.hasPhysicalFile ?? true),
       availabilityStatus: raw.availabilityStatus || 'UNCHECKED',
       integrityStatus: raw.integrityStatus || (raw.sha256 ? 'UNCHECKED' : 'UNAVAILABLE'),
+    };
+  },
+
+  annulLotDocument: async (
+    docId: string | number,
+    payload: { reason: string; expectedLockVersion?: number }
+  ): Promise<LotDocument> => {
+    const raw = await apiRequest<any>(`/documents/${docId}/annul`, {
+      method: 'POST',
+      body: JSON.stringify({
+        reason: payload.reason.trim(),
+        ...(payload.expectedLockVersion !== undefined ? { expectedLockVersion: payload.expectedLockVersion } : {}),
+      }),
+    });
+
+    return {
+      id: String(raw.id ?? docId),
+      name: raw.name || 'Documento.pdf',
+      type: raw.type || 'DECLARACION_JURADA',
+      uploadedAt: raw.uploadedAt || '',
+      uploadedBy: raw.uploadedBy || '',
+      fileUrl: raw.fileUrl || '',
+      downloadUrl: undefined,
+      size: raw.size || 'Sin archivo',
+      required: Boolean(raw.required),
+      version: raw.version ?? 1,
+      sha256: raw.sha256,
+      active: false,
+      documentStatus: raw.documentStatus || 'ANNULLED',
+      annulledReason: raw.annulledReason,
+      annulledBy: raw.annulledBy,
+      annulledRole: raw.annulledRole,
+      annulledAt: raw.annulledAt,
+      lockVersion: raw.lockVersion ?? 0,
+      operationalDownloadAllowed: false,
+      hasPhysicalFile: Boolean(raw.hasPhysicalFile),
+      availabilityStatus: raw.availabilityStatus || 'UNCHECKED',
+      integrityStatus: raw.integrityStatus || 'UNCHECKED',
     };
   },
 

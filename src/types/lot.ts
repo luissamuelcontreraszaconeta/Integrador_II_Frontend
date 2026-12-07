@@ -97,6 +97,8 @@ export interface ValidationResult {
   observations: string[];
 }
 
+export type DocumentLifecycleStatus = 'ACTIVE' | 'SUPERSEDED' | 'ANNULLED';
+
 export type DocumentAvailabilityStatus =
   | 'AVAILABLE'
   | 'UNAVAILABLE'
@@ -126,6 +128,13 @@ export interface LotDocument {
   hasPhysicalFile?: boolean;
   availabilityStatus?: DocumentAvailabilityStatus;
   integrityStatus?: DocumentIntegrityStatus;
+  documentStatus?: DocumentLifecycleStatus;
+  annulledReason?: string;
+  annulledBy?: string;
+  annulledRole?: string;
+  annulledAt?: string;
+  lockVersion?: number;
+  operationalDownloadAllowed?: boolean;
 }
 
 export interface Lot {
