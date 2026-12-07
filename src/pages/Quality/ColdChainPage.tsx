@@ -37,9 +37,8 @@ interface ColdChainPageProps {
 
 export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
   const { lots, addColdChainLog, refreshData } = useLots();
-  const { currentRole } = useAuth();
-  const userRole = (currentRole || '').toUpperCase();
-  const canEvaluateQa = userRole === 'QA' || userRole === 'SUPERADMIN';
+  const { currentUser } = useAuth();
+  const canEvaluateQa = Boolean(currentUser?.permissions?.includes('COLD_CHAIN_QA_EVALUATE'));
 
   const [selectedLotId, setSelectedLotId] = useState<string>(lots[0]?.id || '');
   const [tempInput, setTempInput] = useState<string>('');

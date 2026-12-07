@@ -166,18 +166,48 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
       currentRole === 'ADMINISTRADOR' ||
       currentRole === 'SUPERADMIN');
 
+  // Permiso granular RBAC DOCUMENT_ANNUL (el backend es siempre la autoridad definitiva)
+  const hasDocumentAnnulPermission = Boolean(currentUser?.permissions?.includes('DOCUMENT_ANNUL'));
+  const isPostValidationLot =
+    lot.status === 'READY_FOR_CERTIFICATION' || lot.status === 'IN_CERTIFICATION';
+
+  const allowedDocTypeValues: string[] = (() => {
+    if (currentRole === 'SUPERADMIN' || currentRole === 'ADMINISTRADOR') {
+      return DOCUMENT_TYPE_OPTIONS.map((o) => o.value);
+    }
+    if (currentRole === 'PRODUCCION') {
+      return ['DECLARACION_JURADA', 'TICKET_PESAJE', 'OTRO'];
+    }
+    if (currentRole === 'LOGISTICA') {
+      return ['CERTIFICADO_ORIGEN', 'REGISTRO_SANITARIO', 'OTRO'];
+    }
+    if (currentRole === 'QA') {
+      return hasDocumentAnnulPermission
+        ? DOCUMENT_TYPE_OPTIONS.map((o) => o.value)
+        : ['INFORME_ENSAYO', 'REGISTRO_SANITARIO', 'OTRO'];
+    }
+    return [];
+  })();
+
+  const allowedDocTypeOptions = DOCUMENT_TYPE_OPTIONS.filter((o) =>
+    allowedDocTypeValues.includes(o.value)
+  );
+
+  const effectiveUploadDocType = allowedDocTypeValues.includes(docType)
+    ? docType
+    : allowedDocTypeValues[0] || 'OTRO';
+
   const canUploadDocs =
     !isImmutableForEdit &&
-    (currentRole === 'PRODUCCION' ||
-      currentRole === 'QA' ||
-      currentRole === 'LOGISTICA' ||
-      currentRole === 'ADMINISTRADOR' ||
-      currentRole === 'SUPERADMIN');
+    allowedDocTypeValues.length > 0 &&
+    !(isPostValidationLot && (currentRole === 'PRODUCCION' || (currentRole === 'QA' && !hasDocumentAnnulPermission)));
 
-  // Permiso granular RBAC DOCUMENT_ANNUL (el backend es siempre la autoridad definitiva)
-  const hasDocumentAnnulPermission =
-    Boolean(currentUser?.permissions?.includes('DOCUMENT_ANNUL')) ||
-    currentRole === 'SUPERADMIN';
+  const canMutateDocType = (rawType?: string) => {
+    if (!canUploadDocs) return false;
+    const normalized = (rawType || 'OTRO').toUpperCase();
+    return allowedDocTypeValues.includes(normalized);
+  };
+
   const canAnnulDocs = !isImmutableForEdit && hasDocumentAnnulPermission;
 
   const activeDocs = lot.documents.filter(
@@ -266,14 +296,14 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
 
     setIsUploadingDoc(true);
     try {
-      const uploaded = await documentService.uploadLotDocument(lot.id, file, docType);
+      const uploaded = await documentService.uploadLotDocument(lot.id, file, effectiveUploadDocType);
       await refreshData();
       setOpSuccess(`Documento "${uploaded.name}" (v${uploaded.version || 1}) cargado correctamente.`);
     } catch (err: unknown) {
       const apiErr = err as ApiError;
       setOpError({
         message: apiErr?.message || 'No se pudo cargar el documento PDF.',
-        action: `Subir documento ${docType} al lote ${lot.code}`,
+        action: `Subir documento ${effectiveUploadDocType} al lote ${lot.code}`,
         status: apiErr?.status,
         code: apiErr?.errorCode,
         reqId: apiErr?.technicalRequestId,
@@ -975,12 +1005,12 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   aria-label="Tipo de documento PDF"
-                  value={docType}
+                  value={effectiveUploadDocType}
                   onChange={(e) => setDocType(e.target.value)}
                   disabled={isUploadingDoc}
                   className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0F6CBD]/20 focus:border-[#0F6CBD]"
                 >
-                  {DOCUMENT_TYPE_OPTIONS.map((opt) => (
+                  {allowedDocTypeOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
@@ -1139,7 +1169,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
                                 Descargar
                               </Button>
                             )}
-                            {canUploadDocs && (
+                            {canMutateDocType(doc.type) && (
                               <Button
                                 variant="teal"
                                 size="sm"
@@ -1150,7 +1180,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
                                 Reemplazar archivo
                               </Button>
                             )}
-                            {canUploadDocs && (
+                            {canMutateDocType(doc.type) && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -1172,7 +1202,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
                                 Anular documento
                               </Button>
                             )}
-                            {resolved.canRegularize && canUploadDocs && (
+                            {resolved.canRegularize && canMutateDocType(doc.type) && (
                               <Button
                                 variant="teal"
                                 size="sm"
@@ -1268,7 +1298,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
                               </div>
                             </div>
                             <div className="shrink-0 flex flex-wrap items-center gap-2">
-                              {isAnnulled && canUploadDocs && (
+                              {isAnnulled && canMutateDocType(doc.type) && (
                                 <Button
                                   variant="teal"
                                   size="sm"
