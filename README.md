@@ -33,6 +33,7 @@ Todas las versiones han sido verificadas directamente contra [`package.json`](./
 | **Recharts** | `recharts` | `^3.10.1` | Gráficos interactivos de perfiles térmicos de cadena de frío y métricas ejecutivas. |
 | **QRCode React** | `qrcode.react` | `^4.2.0` | Generación vectorial (`QRCodeSVG`) de etiquetas QR de trazabilidad por lote. |
 | **Oxlint** | `oxlint` | `^1.79.0` | Linter estático de alto rendimiento para TypeScript/React. |
+| **Vitest & Testing Library** | `vitest`, `@testing-library/react`, `jsdom` | `^5.1.2` / `^16.3.3` / `^31.0.1` | Suite automatizada de `24` pruebas unitarias y de componentes (`npm run test`) para `BR-UAT-06`, precisión de pesos, recuperación `BR-UAT-07` y estados/reglas documentales (`OBS-RC3-01` / `OBS-RC3-02`). |
 | **Node.js (CI)** | Runtime en GitHub Actions | `24` | Entorno de instalación reproducible (`npm ci`) y compilación en CI. |
 
 ---
@@ -56,6 +57,7 @@ flowchart LR
 
     subgraph ExternalServices["Servicios Conectados vía Backend"]
         MYSQL[("MySQL 8.0.46\nSmarterASP.NET")]
+        R2[("Cloudflare R2 / S3\n(STORAGE_PROVIDER=s3)\nPDFs & Evidencias QA")]
         JIRA["Jira Service Management Cloud\n(Proyecto EXT)"]
     end
 
@@ -63,6 +65,7 @@ flowchart LR
     API <--> STORE
     API -->|"HTTPS + Authorization: Bearer <JWT>\ncredentials: 'include' (Refresh Cookie)"| REST
     REST --> MYSQL
+    REST --> R2
     REST --> JIRA
 ```
 
@@ -90,13 +93,17 @@ exportrace-ica-frontend/
 │   ├── components/
 │   │   ├── auth/
 │   │   │   └── SessionManager.tsx              # Monitoreo de inactividad, preaviso de expiración y escucha de SESSION_REVOKED
+│   │   ├── errors/
+│   │   │   ├── ErrorBoundary.tsx               # Contención de errores React raíz y por módulo (BR-UAT-07)
+│   │   │   └── GlobalErrorRecoveryView.tsx     # Pantalla de recuperación contextual, reintento, volver seguro y reporte ITIL/Jira
 │   │   ├── layout/                             # AppLayout, Header, Sidebar (navegación filtrada por permisos), PageHeader
-│   │   ├── lots/                               # LotTimeline, ColdChainGraph, TraceabilityQRCode, QRCodeModal
+│   │   ├── lots/                               # LotTimeline, ColdChainGraph, TraceabilityQRCode, QRCodeModal, EditLotModal, CancelLotModal, QaEvidenceGallery
 │   │   ├── notifications/                      # NotificationBell (contador en vivo y bandeja desplegable)
 │   │   ├── support/
+│   │   │   ├── IncidentErrorPanel.tsx          # Panel contextual de error operativo con acción directa de reporte ITIL
 │   │   │   ├── IncidentPriorityBadge.tsx       # Badge visual para prioridades P1_CRITICAL..P4_LOW
 │   │   │   ├── IncidentStatusBadge.tsx         # Badge de estados de incidencia y sincronización Jira
-│   │   │   ├── ReportIncidentModal.tsx         # Modal guiado ITIL (manual y contextual), borrador seguro y previsualización SLA
+│   │   │   ├── ReportIncidentModal.tsx         # Modal guiado ITIL (manual y contextual), borrador aislado por usuario y previsualización SLA
 │   │   │   └── SupportButton.tsx               # Botón flotante/acceso rápido al Centro de Soporte
 │   │   └── ui/                                 # Button, Input, Modal, AlertCard, StatusBadge, StatsCard
 │   ├── context/
@@ -117,10 +124,12 @@ exportrace-ica-frontend/
 │   │   ├── SuperAdmin/                         # Consola exclusiva SUPERADMIN (Dashboard, Users, Roles, Modules, Audit, Security, Settings)
 │   │   ├── Support/                            # SupportCenterPage, ServiceCatalogPage, MyIncidentsPage, IncidentDetailPage, MyServiceRequestsPage, ServiceRequestDetailPage
 │   │   └── Unauthorized/                       # UnauthorizedPage
-│   ├── services/                               # apiConfig, apiClient, adminService, superAdminService, incidentService, serviceRequestService, notificationService, etc.
+│   ├── services/                               # apiConfig, apiClient, documentService, adminService, superAdminService, incidentService, serviceRequestService, notificationService
 │   ├── types/                                  # Contratos TypeScript (incident.ts, serviceRequest.ts, lot.ts, admin.ts)
-│   ├── App.tsx                                 # Enrutador SPA principal y protección RBAC por ruta
-│   └── main.tsx                                # Punto de entrada React 19
+│   ├── utils/                                  # numericInput.ts (BR-UAT-06 y conversión exacta kg/TN), documentStatus.ts (OBS-RC3-01 y regla P0 OBS-RC3-02)
+│   ├── App.tsx                                 # Enrutador SPA principal, protección RBAC y ErrorBoundary por módulo
+│   └── main.tsx                                # Punto de entrada React 19 con ErrorBoundary raíz
+├── tests/                                      # Suite Vitest (numericInput.test.ts, errorRecovery.test.tsx, documentStatus.test.ts — 24 tests)
 ├── .env.example                                # Plantilla de variables de entorno Vite sin secretos
 ├── package.json                                # Dependencias y scripts npm
 ├── render.yaml                                 # Especificación declarativa Render Static Site (rewrite /* -> /index.html)
@@ -156,7 +165,10 @@ npm run build
 # 5. Ejecutar linter estático (Oxlint)
 npm run lint
 
-# 6. Previsualizar localmente el bundle de producción compilado
+# 6. Ejecutar suite de pruebas automatizadas (Vitest)
+npm run test
+
+# 7. Previsualizar localmente el bundle de producción compilado
 npm run preview
 ```
 
@@ -280,9 +292,18 @@ En `/support/catalog` (`ServiceCatalogPage.tsx`), `/support/requests` (`MyServic
 
 ---
 
-## 14. Manejo de Errores y Notificaciones
+## 14. Manejo de Errores, Recuperación Contextual (`BR-UAT-07`) y Cierre UAT `v1.0.0-rc.3`
 
-- **Manejo de Caída o Inaccesibilidad del Backend (`BACKEND_DOWN`)**: Si al enviar una incidencia el backend no responde (`isNetworkError` o `HTTP 502/503/504`), `ReportIncidentModal` conserva el borrador en `sessionStorage`, informa claramente al usuario y habilita el botón de contingencia para abrir directamente el **Portal Público de Jira Service Management** (`JIRA_PORTAL_PUBLIC_URL`) copiando un resumen estructurado al portapapeles.
+- **Pantalla de Recuperación Contextual ante Fallos (`ErrorBoundary` + `GlobalErrorRecoveryView`)**:
+  - `ErrorBoundary` envuelve tanto la raíz de la aplicación (`main.tsx`) como cada módulo protegido (`App.tsx`), evitando pantallas en blanco ante errores inesperados de renderizado React.
+  - `GlobalErrorRecoveryView` presenta un diagnóstico claro y sanitizado (sin exponer stack traces ni credenciales), incluye el `correlationId` / `technicalRequestId`, ofrece acciones de **Reintentar**, **Volver al módulo seguro** y **Reportar Incidencia ITIL** (abriendo `ReportIncidentModal` con contexto precargado y borrador aislado por usuario en `sessionStorage`), y habilita el acceso de contingencia al **Portal Público de Jira Service Management** (`VITE_JIRA_PORTAL_URL`) cuando el backend está inaccesible (`HTTP 502/503/504` o error de red).
+  - `IncidentErrorPanel` integra la misma recuperación contextual dentro de formularios y operaciones de lotes, documentos, QA y soporte.
+- **Ciclo de Vida de Lotes, Evidencias y Precisión Numérica (`BR-UAT-01` a `BR-UAT-06`)**:
+  - Alta de lotes limpia (sin temperaturas ni documentos sintéticos), edición controlada con bloqueo optimista (`EditLotModal`) y anulación lógica auditada (`CancelLotModal`, bloqueada en UI y backend para lotes `REJECTED`, `IN_CERTIFICATION`, `CERTIFIED`, `READY_FOR_DISPATCH`, `DISPATCHED` y `CANCELLED` para todos los roles).
+  - Carga y descarga binaria autenticada de PDFs (`documentService.uploadLotDocument` / `downloadLotDocument`), verificación real bajo demanda (`GET /api/documents/{id}/verify`) con diferenciación honesta de disponibilidad e integridad (`OBS-RC3-01`: *Disponibilidad no comprobada*, *Archivo disponible*, *Integridad verificada*, *Archivo no disponible*, *Integridad comprometida*, *Almacenamiento temporalmente no disponible*) y regularización mediante nueva versión sin borrado histórico.
+  - Regla documental obligatoria P0 (`OBS-RC3-02`, Opción A) sincronizada con el backend en `ValidationChecklist` y `ExpedienteDigitalView`: exige versiones activas, disponibles e íntegras de ambos tipos obligatorios (`DECLARACION_JURADA` y `TICKET_PESAJE`).
+  - Galería autenticada de evidencias QA (`QaEvidenceGallery`) con verificación criptográfica SHA-256.
+  - Entrada numérica decimal segura (`src/utils/numericInput.ts`): permite borrar y escribir valores negativos/decimales sin insertar `"0"` automáticamente, y conserva precisión decimal en pesos (`28.5 TN`, `28.125 TN`, enteros y `KG`) sincronizada con `pesoNetoKg` canónico sin redondeos indebidos.
 - **Centro de Notificaciones (`NotificationBell.tsx` y `NotificationsPage.tsx`)**: Consulta periódicamente `GET /api/notifications/unread-count` y `GET /api/notifications`, mostrando alertas operativas (cadena de frío, inspecciones QA, certificaciones SANIPES, cambios de estado de tickets) con marcado individual (`PATCH /api/notifications/{id}/read`) o masivo (`PATCH /api/notifications/read-all`).
 
 ---
@@ -296,7 +317,7 @@ El workflow [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (**ExporTra
 
 ---
 
-## 16. Despliegue mediante Render Static Site
+## 16. Despliegue en Render Static Site y Procedimiento de Rollback (`v1.0.0-rc.3`)
 
 El repositorio incluye [`render.yaml`](./render.yaml) preconfigurado para desplegar en **Render Static Site** (`exportrace-frontend`) desde la rama `main`:
 
@@ -307,22 +328,23 @@ El repositorio incluye [`render.yaml`](./render.yaml) preconfigurado para desple
 | **Build Command** | `npm ci && npm run build` |
 | **Publish Directory** | `dist` |
 | **Rewrite Rule (SPA)** | `Source: /*` → `Destination: /index.html` (`Action: Rewrite 200`) |
-| **Environment Variables** | `VITE_API_BASE_URL=https://exportrace-backend.onrender.com/api`<br>`VITE_PUBLIC_APP_URL=https://exportrace-frontend.onrender.com` |
+| **Environment Variables** | `VITE_API_BASE_URL=https://exportrace-backend.onrender.com/api`<br>`VITE_PUBLIC_APP_URL=https://exportrace-frontend.onrender.com`<br>`VITE_JIRA_PORTAL_URL=https://utp-team-f25gkbq9.atlassian.net/servicedesk/customer/portal/2` |
+
+### Secuencia de Despliegue y Rollback Seguro
+1. **Orden de publicación**: Desplegar primero el backend `v1.0.0-rc.3` y verificar `GET /api/health` → `UP`; luego fusionar el frontend `v1.0.0-rc.3` hacia `main` y etiquetar `v1.0.0-rc.3`.
+2. **Smoke check post-despliegue**: Verificar login, listado/detalle/edición de lote con decimales (`28.5 TN`), carga/descarga de PDF, galería de evidencias QA y pantalla de recuperación contextual.
+3. **Rollback inmediato (< 3 min)**: Desde el panel de Render (`exportrace-frontend` → *Events*), ejecutar **Rollback to previous deploy** hacia el despliegue estable `v1.0.0-rc.2` (compatible hacia atrás con los contratos REST del backend).
 
 ---
 
-## 17. Limitaciones Conocidas y Estado Real de `v1.0.0-rc.2`
+## 17. Limitaciones Conocidas y Estado Real de `v1.0.0-rc.3`
 
 | Actividad / Componente | Estado Real Actual | Detalle |
 | :--- | :--- | :--- |
-| **Desarrollo, corrección `INC-BUG-01`, `BR-01` y build local (`tsc -b && vite build`)** | **COMPLETADO (`PASS`)** | Verificado sin errores de compilación ni de tipos. |
-| **Migración remota MySQL 8.0.46 en SmarterASP.NET (Backend BD)** | **COMPLETADA Y VALIDADA (`PASS`)** | `23` tablas y **`237` registros** validados en `db_ad18ce_exportracebd` (`65` asignaciones RBAC, `0` sesiones activas heredadas). |
-| **Publicación de rama `release/v1.0.0-rc.2` y Pull Request #8** | **COMPLETADA** | Rama publicada en `Integrador_II_Frontend` y PR **#8** abierto hacia `main` sin secretos. |
-| **GitHub Actions CI (`Frontend CI`)** | **APROBADO (`SUCCESS`)** | Verificado en verde sobre `release/v1.0.0-rc.2`. |
-| **Merge de PR #8 a `main` y creación de tag `v1.0.0-rc.2`** | **PENDIENTE** | Pendiente de aprobación final para fusionar inmediatamente después del backend (PR #7). |
-| **Despliegue de `v1.0.0-rc.2` en Render Static Site** | **PENDIENTE** | Se activará al fusionar PR #8 hacia `main`. |
-| **Validación funcional en la nube (Render + SmarterASP.NET + Jira)** | **PENDIENTE** | Pendiente de ejecutar tras el despliegue de `v1.0.0-rc.2` en Render. |
-| **Persistencia de archivos adjuntos locales en Render Free** | **LIMITACIÓN PENDIENTE** | En el backend sobre Render Free, el almacenamiento local en contenedor (`./data/uploads`) es efímero ante redespliegues, aunque los adjuntos de incidencias y solicitudes de servicio se sincronizan con Jira Service Management Cloud. |
+| **Despliegue base `v1.0.0-rc.2` en Render Static Site** | **EN OPERACIÓN (`PASS`)** | Conectado a `exportrace-backend` sobre MySQL 8.0.46 (SmarterASP.NET) y Jira Service Management Cloud. |
+| **Cierre UAT `v1.0.0-rc.3` (`BR-UAT-01`..`07`, precisión de pesos, `REJECTED -> CANCELLED`, `OBS-RC3-01`, `OBS-RC3-02`)** | **COMPLETADO Y VERIFICADO EN RAMA LOCAL (`fix/uat-rc3-closure`)** | Suite Vitest (`24/24` aprobadas), `npm run build` (`tsc -b && vite build`) y `npm run lint` (`oxlint`) con `0` errores, y evidencias visuales UAT actualizadas. Listo para autorización de publicación `v1.0.0-rc.3`. |
+| **Persistencia de binarios en la nube (Cloudflare R2)** | **VALIDADO EN LABORATORIO (`12/12 PASS`) / LISTO PARA PRODUCCIÓN (`exportrace-prod-files`)** | Integración real Cloudflare R2 validada (`R2-01`..`R2-12`). En despliegue productivo `v1.0.0-rc.3` se publicará junto con `STORAGE_PROVIDER=s3` sobre bucket dedicado `exportrace-prod-files` previa conservación de archivos históricos recuperables. |
+| **Certificado TLS MySQL con SAN (`VERIFY_IDENTITY`)** | **PENDIENTE DEL PROVEEDOR (BACKEND)** | El backend opera sobre `TLSv1.3` con `sslMode=REQUIRED` como excepción temporal académica mientras SmarterASP.NET emite certificado con SAN. |
 
 ### Documentación Técnica Complementaria en [`docs/`](./docs/)
 - [`docs/ADMIN_RBAC.md`](./docs/ADMIN_RBAC.md) y [`docs/RBAC_MATRIX.md`](./docs/RBAC_MATRIX.md): Especificación de roles, permisos y gobierno RBAC.

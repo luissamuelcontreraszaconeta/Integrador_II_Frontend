@@ -10,6 +10,7 @@ import { coldChainApiService } from '../../services/qualityService';
 import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { ApiError } from '../../services/apiClient';
 import { ColdChainIncident, ThermalProfile } from '../../types/quality';
+import { parseTemperatureInput, sanitizeDecimalInput } from '../../utils/numericInput';
 import { Thermometer, Plus, Send, AlertTriangle, ShieldCheck, CheckCircle2, Clock, Info } from 'lucide-react';
 
 interface ColdChainPageProps {
@@ -19,9 +20,10 @@ interface ColdChainPageProps {
 export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
   const { lots, addColdChainLog, refreshData } = useLots();
   const [selectedLotId, setSelectedLotId] = useState<string>(lots[0]?.id || '');
-  const [temp, setTemp] = useState<number>(-21.0);
+  const [tempInput, setTempInput] = useState<string>('');
+  const [tempValidationError, setTempValidationError] = useState<string | null>(null);
   const [location, setLocation] = useState('Cámara N° 01 - Almacén Paita');
-  const [responsible, setResponsible] = useState('María Elena Quispe');
+  const [responsible, setResponsible] = useState('Inspector QA de Turno');
   const [obs, setObs] = useState('Auditoría térmica de rutina');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -66,10 +68,18 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
   const handleAddLog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedLotId) return;
+    setTempValidationError(null);
+    const parsedTemp = parseTemperatureInput(tempInput);
+    if (!parsedTemp.valid || parsedTemp.value === undefined) {
+      setTempValidationError(parsedTemp.error || 'Ingrese una temperatura válida.');
+      return;
+    }
+
     setIsSubmitting(true);
     setColdError(null);
     try {
-      await addColdChainLog(selectedLotId, Number(temp), location, obs);
+      await addColdChainLog(selectedLotId, parsedTemp.value, location, obs);
+      setTempInput('');
       setObs('Auditoría térmica de rutina');
       await loadThermalData(selectedLotId);
       if (refreshData) await refreshData();
@@ -80,7 +90,7 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
         status: apiErr?.status,
         code: apiErr?.errorCode,
         reqId: apiErr?.technicalRequestId,
-        action: `Registrar temperatura (${temp}°C) en cámara ${location}`,
+        action: `Registrar temperatura (${parsedTemp.value}°C) en cámara ${location}`,
       });
     } finally {
       setIsSubmitting(false);
@@ -237,11 +247,16 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
 
               <Input
                 label="Temperatura Leída (°C)"
-                type="number"
-                step="0.1"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ej. -20.5"
                 required
-                value={temp}
-                onChange={(e) => setTemp(Number(e.target.value))}
+                value={tempInput}
+                onChange={(e) => {
+                  setTempInput(sanitizeDecimalInput(e.target.value, true));
+                  if (tempValidationError) setTempValidationError(null);
+                }}
+                error={tempValidationError || undefined}
                 helperText={
                   thermalProfile
                     ? `Norma ${thermalProfile.conservationType}: Óptimo ≤ ${thermalProfile.optimalMax}°C | Crítico > ${thermalProfile.criticalMax}°C`

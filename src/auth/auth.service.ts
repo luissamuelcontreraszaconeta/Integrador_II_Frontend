@@ -204,6 +204,9 @@ export const authService = {
 
       if (reason) {
         sessionStorage.setItem('exportrace_logout_reason', reason);
+      } else {
+        // Voluntary logout: discard any pending incident draft so the next user starts clean
+        sessionStorage.removeItem('exportrace_pending_incident_draft_v1');
       }
     }
   },

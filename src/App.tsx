@@ -7,6 +7,7 @@ import { roleGuard } from './auth/role.guard';
 
 import { AppLayout } from './components/layout/AppLayout';
 import { SuperAdminLayout } from './layouts/SuperAdminLayout';
+import { ErrorBoundary } from './components/errors/ErrorBoundary';
 import { SessionManager } from './components/auth/SessionManager';
 import { LoginPage } from './pages/Login/LoginPage';
 import { DashboardPage } from './pages/Dashboard/DashboardPage';
@@ -186,7 +187,9 @@ const MainAppRouter: React.FC = () => {
 
     return (
       <SuperAdminLayout currentPath={currentPath} onNavigate={navigate}>
-        {renderSuperAdminContent()}
+        <ErrorBoundary scope="module" resetKey={currentPath} onNavigate={navigate}>
+          {renderSuperAdminContent()}
+        </ErrorBoundary>
       </SuperAdminLayout>
     );
   }
@@ -307,7 +310,9 @@ const MainAppRouter: React.FC = () => {
 
   return (
     <AppLayout currentPath={currentPath} onNavigate={navigate}>
-      {renderContent()}
+      <ErrorBoundary scope="module" resetKey={currentPath} onNavigate={navigate}>
+        {renderContent()}
+      </ErrorBoundary>
     </AppLayout>
   );
 };

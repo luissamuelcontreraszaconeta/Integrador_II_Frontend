@@ -8,6 +8,7 @@ import { DataTable, Column } from '../../components/ui/DataTable';
 import { Button } from '../../components/ui/Button';
 import { AlertCard } from '../../components/ui/AlertCard';
 import { Lot } from '../../types/lot';
+import { formatWeightQuantity } from '../../utils/numericInput';
 import { 
   Package, 
   CheckCircle2, 
@@ -88,7 +89,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
       header: 'Cantidad',
       cell: (item) => (
         <span className="font-mono font-bold text-slate-900 text-xs">
-          {item.production.quantity} {item.production.unit}
+          {formatWeightQuantity(item.production.quantity)} {item.production.unit}
         </span>
       ),
     },

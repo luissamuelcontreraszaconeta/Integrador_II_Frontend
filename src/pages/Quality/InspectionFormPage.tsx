@@ -36,6 +36,7 @@ interface SelectedFileEvidence {
 
 interface EnrichedQaEvidence extends QaEvidenceItem {
   blobUrl?: string;
+  loadError?: string;
 }
 
 export const InspectionFormPage: React.FC<InspectionFormPageProps> = ({ lotId, onNavigate }) => {
@@ -66,6 +67,14 @@ export const InspectionFormPage: React.FC<InspectionFormPageProps> = ({ lotId, o
   const isLocked = lot?.status === 'CERTIFIED' || lot?.status === 'READY_FOR_DISPATCH' || lot?.status === 'DISPATCHED';
 
   useEffect(() => {
+    return () => {
+      existingEvidences.forEach((ev) => {
+        if (ev.blobUrl) URL.revokeObjectURL(ev.blobUrl);
+      });
+    };
+  }, [existingEvidences]);
+
+  useEffect(() => {
     loadExistingInspection();
   }, [lotId]);
 
@@ -89,16 +98,19 @@ export const InspectionFormPage: React.FC<InspectionFormPageProps> = ({ lotId, o
               try {
                 const blobUrl = await qualityService.fetchEvidenceBlobUrl(ev.id);
                 return { ...ev, blobUrl };
-              } catch {
-                return { ...ev };
+              } catch (e: any) {
+                return {
+                  ...ev,
+                  loadError: e?.message || 'Archivo físico no disponible en el servidor.',
+                };
               }
             })
           );
           setExistingEvidences(enriched);
         }
       }
-    } catch (err) {
-      console.log('No previous QA inspection found, starting new form.');
+    } catch {
+      // No previous QA inspection found, starting new form.
     }
   };
 
@@ -190,14 +202,10 @@ export const InspectionFormPage: React.FC<InspectionFormPageProps> = ({ lotId, o
         evidenceUrls: existingEvidences.map((e) => e.fileUrl),
       });
 
-      // 2. Upload real evidence files if any were added
+      // 2. Upload real evidence files if any were added (propagate failures instead of silently ignoring)
       if (selectedFiles.length > 0 && savedInspection.id) {
         for (const item of selectedFiles) {
-          try {
-            await qualityService.uploadEvidence(savedInspection.id, item.file, item.description);
-          } catch (uploadErr: any) {
-            console.error('Error al subir imagen individual:', uploadErr);
-          }
+          await qualityService.uploadEvidence(savedInspection.id, item.file, item.description);
         }
       }
 
@@ -485,25 +493,34 @@ export const InspectionFormPage: React.FC<InspectionFormPageProps> = ({ lotId, o
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                 {existingEvidences.map((ev) => {
-                  const displayImg = ev.blobUrl || 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=200';
                   return (
                     <div
                       key={ev.id}
                       className="relative bg-white border border-slate-200 rounded-xl p-2.5 shadow-xs flex items-center space-x-3 group"
                     >
-                      <img
-                        src={displayImg}
-                        alt={ev.originalFileName || ev.fileName}
-                        className="w-16 h-16 rounded-lg object-cover border border-slate-100 shrink-0 cursor-pointer"
-                        onClick={() =>
-                          setLightboxImage({
-                            url: displayImg,
-                            title: ev.originalFileName || ev.fileName,
-                            desc: ev.description,
-                            sha256: ev.sha256,
-                          })
-                        }
-                      />
+                      {ev.blobUrl ? (
+                        <img
+                          src={ev.blobUrl}
+                          alt={ev.originalFileName || ev.fileName}
+                          className="w-16 h-16 rounded-lg object-cover border border-slate-100 shrink-0 cursor-pointer"
+                          onClick={() =>
+                            setLightboxImage({
+                              url: ev.blobUrl!,
+                              title: ev.originalFileName || ev.fileName,
+                              desc: ev.description,
+                              sha256: ev.sha256,
+                            })
+                          }
+                        />
+                      ) : (
+                        <div
+                          className="w-16 h-16 rounded-lg bg-amber-50 border border-amber-200 flex flex-col items-center justify-center text-amber-700 shrink-0 text-center px-1"
+                          title={ev.loadError || 'Archivo físico no disponible en el servidor'}
+                        >
+                          <AlertTriangle className="w-4 h-4" />
+                          <span className="text-[9px] font-bold leading-tight mt-0.5">Sin archivo</span>
+                        </div>
+                      )}
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-bold text-slate-800 truncate" title={ev.originalFileName || ev.fileName}>
                           {ev.originalFileName || ev.fileName}
@@ -511,10 +528,14 @@ export const InspectionFormPage: React.FC<InspectionFormPageProps> = ({ lotId, o
                         <p className="text-[10px] text-slate-400">
                           {ev.uploadedBy} • {ev.uploadedAt ? new Date(ev.uploadedAt).toLocaleDateString() : ''}
                         </p>
-                        {ev.sha256 && (
+                        {ev.blobUrl && ev.sha256 ? (
                           <span className="inline-flex items-center gap-1 text-[9px] text-emerald-700 font-mono bg-emerald-50 px-1.5 py-0.5 rounded mt-0.5">
                             <FileCheck className="w-2.5 h-2.5" />
                             SHA-256 Verificado
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[9px] text-amber-800 font-medium bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded mt-0.5">
+                            Archivo no disponible en servidor
                           </span>
                         )}
                         <p className="text-[11px] text-slate-600 truncate mt-0.5 italic">

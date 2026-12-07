@@ -8,14 +8,18 @@ import {
   FileClock,
 } from 'lucide-react';
 import { ReportIncidentModal, loadSafeIncidentDraft } from './ReportIncidentModal';
+import { useAuth } from '../../context/AuthContext';
 
 interface SupportButtonProps {
   onNavigate?: (path: string) => void;
 }
 
 export const SupportButton: React.FC<SupportButtonProps> = ({ onNavigate }) => {
+  const { currentUser } = useAuth();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isReportModalOpen, setIsReportModalOpen] = useState(() => Boolean(loadSafeIncidentDraft()));
+  const [isReportModalOpen, setIsReportModalOpen] = useState(() =>
+    Boolean(currentUser?.email && loadSafeIncidentDraft(currentUser.email))
+  );
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -186,7 +190,9 @@ export const SupportButton: React.FC<SupportButtonProps> = ({ onNavigate }) => {
       <ReportIncidentModal
         isOpen={isReportModalOpen}
         onClose={() => setIsReportModalOpen(false)}
-        contextualData={loadSafeIncidentDraft()?.contextualData || null}
+        contextualData={
+          currentUser?.email ? loadSafeIncidentDraft(currentUser.email)?.contextualData || null : null
+        }
         onNavigate={onNavigate}
       />
     </>

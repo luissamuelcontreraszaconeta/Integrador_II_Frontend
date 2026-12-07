@@ -8,7 +8,15 @@ export const incidentService = {
    * Registra una nueva incidencia (manual o contextual) con cálculo automático de urgencia y prioridad en backend.
    * Si se adjunta archivo o captura de vista, envía multipart/form-data.
    */
-  createIncident: async (request: CreateIncidentRequest, file?: File | null): Promise<IncidentDTO> => {
+  createIncident: async (
+    request: CreateIncidentRequest,
+    file?: File | null,
+    idempotencyKey?: string
+  ): Promise<IncidentDTO> => {
+    const extraHeaders: Record<string, string> = idempotencyKey
+      ? { 'X-Idempotency-Key': idempotencyKey }
+      : {};
+
     if (file) {
       const formData = new FormData();
       formData.append(
@@ -18,12 +26,14 @@ export const incidentService = {
       formData.append('file', file);
       return apiRequest<IncidentDTO>('/incidents', {
         method: 'POST',
+        headers: extraHeaders,
         body: formData,
       });
     }
 
     return apiRequest<IncidentDTO>('/incidents', {
       method: 'POST',
+      headers: extraHeaders,
       body: JSON.stringify(request),
     });
   },
