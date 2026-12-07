@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Layers,
   User,
-  Download,
   Terminal,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
@@ -17,6 +16,8 @@ import { AlertCard } from '../../components/ui/AlertCard';
 import { IncidentPriorityBadge } from '../../components/support/IncidentPriorityBadge';
 import { IncidentStatusBadge } from '../../components/support/IncidentStatusBadge';
 import { IncidentTimeline } from '../../components/support/IncidentTimeline';
+import { SupportAttachmentsPanel } from '../../components/support/SupportAttachmentsPanel';
+import { useAuth } from '../../context/AuthContext';
 import { incidentService } from '../../services/incidentService';
 import { ApiError } from '../../services/apiClient';
 import {
@@ -37,6 +38,8 @@ export const IncidentDetailPage: React.FC<IncidentDetailPageProps> = ({
   incidentId,
   onNavigate,
 }) => {
+  const { currentRole } = useAuth();
+  const isAdmin = currentRole === 'ADMINISTRADOR' || currentRole === 'SUPERADMIN';
   const [incident, setIncident] = useState<IncidentDTO | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
@@ -269,6 +272,33 @@ export const IncidentDetailPage: React.FC<IncidentDetailPageProps> = ({
             </p>
           </div>
 
+          <SupportAttachmentsPanel
+            attachments={incident.attachments || []}
+            legacyAttachmentName={incident.attachmentOriginalName}
+            legacyHasAttachment={incident.hasAttachment}
+            legacyJiraSynced={incident.jiraAttachmentSynced}
+            isAdmin={isAdmin}
+            onDownload={(attId, filename) =>
+              incidentService.downloadAttachment(
+                incident.id,
+                filename || incident.attachmentOriginalName || `evidencia-${incident.code}.png`,
+                attId
+              )
+            }
+            onUploadFiles={async (files, visibility) => {
+              const updated = await incidentService.uploadAttachments(incident.id, files, visibility);
+              setIncident(updated);
+            }}
+            onRetrySync={
+              isAdmin
+                ? async () => {
+                    const updated = await incidentService.retryIncidentSync(incident.id);
+                    setIncident(updated);
+                  }
+                : undefined
+            }
+          />
+
           <IncidentTimeline incident={incident} />
         </div>
 
@@ -410,33 +440,6 @@ export const IncidentDetailPage: React.FC<IncidentDetailPageProps> = ({
                       {incident.relatedLotCode}
                     </span>
                   )}
-                </div>
-              )}
-
-              {incident.hasAttachment && (
-                <div className="pt-2 space-y-2">
-                  <span className="text-slate-500 block font-medium">
-                    Evidencia / Captura adjunta
-                  </span>
-                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <span className="font-semibold text-slate-800 truncate text-[11px]">
-                      {incident.attachmentOriginalName || 'evidencia-incidencia.png'}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        incidentService.downloadAttachment(
-                          incident.id,
-                          incident.attachmentOriginalName || `evidencia-${incident.code}.png`
-                        )
-                      }
-                      icon={<Download className="w-3.5 h-3.5" />}
-                    >
-                      Descargar
-                    </Button>
-                  </div>
                 </div>
               )}
             </div>

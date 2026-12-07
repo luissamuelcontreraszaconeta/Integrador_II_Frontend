@@ -69,8 +69,7 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
   const [currentRoleField, setCurrentRoleField] = useState('');
   const [requiredPermissions, setRequiredPermissions] = useState('');
   const [reason, setReason] = useState('');
-  const [attachmentName, setAttachmentName] = useState('');
-  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
 
   useEffect(() => {
     if (isOpen) {
@@ -98,8 +97,7 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
       setCurrentRoleField('');
       setRequiredPermissions('');
       setReason('');
-      setAttachmentName('');
-      setAttachmentFile(null);
+      setAttachmentFiles([]);
     }
   }, [isOpen, service?.code]);
 
@@ -241,9 +239,6 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
           { label: 'Dato observado', value: observedField.trim() },
           { label: 'Descripción del problema', value: problemDescription.trim() }
         );
-        if (attachmentName) {
-          fields.push({ label: 'Adjunto opcional', value: attachmentName });
-        }
         break;
       case 'SR-INF-04':
         fields.push(
@@ -253,9 +248,6 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
           { label: 'Información propuesta', value: proposedValue.trim() },
           { label: 'Justificación', value: justification.trim() }
         );
-        if (attachmentName) {
-          fields.push({ label: 'Adjunto opcional', value: attachmentName });
-        }
         break;
       case 'SR-ACC-01':
         fields.push(
@@ -265,9 +257,6 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
           { label: 'Rol requerido', value: requiredRole.trim() },
           { label: 'Justificación', value: justification.trim() }
         );
-        if (attachmentName) {
-          fields.push({ label: 'Adjunto opcional', value: attachmentName });
-        }
         break;
       case 'SR-ACC-02':
         fields.push(
@@ -279,10 +268,14 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
           { label: 'Rol/permisos requeridos', value: requiredPermissions.trim() },
           { label: 'Motivo', value: reason.trim() }
         );
-        if (attachmentName) {
-          fields.push({ label: 'Adjunto opcional', value: attachmentName });
-        }
         break;
+    }
+
+    if (attachmentFiles.length > 0) {
+      fields.push({
+        label: 'Evidencias adjuntas',
+        value: attachmentFiles.map((f) => f.name).join(', '),
+      });
     }
 
     return fields;
@@ -319,8 +312,8 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
         requiredPermissions: requiredPermissions.trim() || undefined,
         reason: reason.trim() || undefined,
         relatedLotCode: lotCode.trim() || undefined,
-        attachmentName: attachmentName || undefined,
-        attachmentFile: attachmentFile || null,
+        attachmentName: attachmentFiles[0]?.name || undefined,
+        attachmentFiles,
         submittedFields: buildSubmittedFields(),
         requesterName: currentUser?.name || 'Usuario Operativo ExporTrace',
         requesterEmail: currentUser?.email || 'operaciones@exportrace.pe',
@@ -404,14 +397,14 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
   );
 
   const renderOptionalAttachmentField = () => (
-    <div>
-      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
-        Adjunto opcional <span className="text-slate-400 font-normal">(Opcional)</span>
+    <div className="space-y-2">
+      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700">
+        Evidencias de respaldo <span className="text-slate-400 font-normal">(Opcional · máx. 5)</span>
       </label>
       <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-sky-50 text-[#0F6CBD] border border-sky-100 flex items-center justify-center shrink-0">
-            {attachmentName ? (
+            {attachmentFiles.length > 0 ? (
               <FileText className="w-4 h-4" aria-hidden="true" />
             ) : (
               <Paperclip className="w-4 h-4" aria-hidden="true" />
@@ -419,46 +412,75 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
           </div>
           <div className="min-w-0">
             <p className="text-xs font-semibold text-slate-800 truncate">
-              {attachmentName || 'Adjuntar sustento o captura (PDF, PNG, JPG)'}
+              {attachmentFiles.length > 0
+                ? `${attachmentFiles.length} ${attachmentFiles.length === 1 ? 'evidencia seleccionada' : 'evidencias seleccionadas'}`
+                : 'Adjuntar sustentos o capturas (PDF hasta 15 MB, PNG/JPG/WEBP hasta 5 MB)'}
             </p>
             <p className="text-[11px] text-slate-500">
-              {attachmentName
-                ? 'Archivo seleccionado para la solicitud'
-                : 'Documento de respaldo opcional'}
+              Se conservarán en almacenamiento privado y se sincronizarán con el ticket de Jira
             </p>
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {attachmentName && (
-            <button
-              type="button"
-              onClick={() => {
-                setAttachmentName('');
-                setAttachmentFile(null);
-              }}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-              title="Quitar archivo"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
           <label className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors">
-            Seleccionar archivo
+            Seleccionar ({attachmentFiles.length}/5)
             <input
               type="file"
+              multiple
               accept=".pdf,.png,.jpg,.jpeg,.webp"
               className="sr-only"
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  setAttachmentName(file.name);
-                  setAttachmentFile(file);
+                const selected = e.target.files ? Array.from(e.target.files) : [];
+                e.target.value = '';
+                if (selected.length === 0) return;
+                if (attachmentFiles.length + selected.length > 5) {
+                  setSubmitError('Puedes adjuntar como máximo 5 evidencias por solicitud.');
+                  return;
                 }
+                for (const file of selected) {
+                  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+                  const maxBytes = isPdf ? 15 * 1024 * 1024 : 5 * 1024 * 1024;
+                  if (file.size > maxBytes) {
+                    setSubmitError(
+                      isPdf
+                        ? `El archivo PDF "${file.name}" supera el máximo de 15 MB.`
+                        : `La imagen "${file.name}" supera el máximo de 5 MB.`
+                    );
+                    return;
+                  }
+                }
+                setSubmitError(null);
+                setAttachmentFiles((prev) => [...prev, ...selected]);
               }}
             />
           </label>
         </div>
       </div>
+
+      {attachmentFiles.length > 0 && (
+        <div className="space-y-1.5">
+          {attachmentFiles.map((file, idx) => (
+            <div
+              key={`${file.name}-${idx}`}
+              className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs"
+            >
+              <span className="font-medium text-slate-800 truncate">
+                {file.name} <span className="text-slate-400">({(file.size / 1024).toFixed(1)} KB)</span>
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setAttachmentFiles((prev) => prev.filter((_, i) => i !== idx))
+                }
+                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                title="Quitar archivo"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 
@@ -661,6 +683,8 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
                   className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-[#0F6CBD]/20 focus:border-[#0F6CBD]"
                 />
               </div>
+
+              {renderOptionalAttachmentField()}
             </>
           )}
 
@@ -737,6 +761,8 @@ export const ServiceRequestModal: React.FC<ServiceRequestModalProps> = ({
                   </p>
                 )}
               </div>
+
+              {renderOptionalAttachmentField()}
             </>
           )}
 

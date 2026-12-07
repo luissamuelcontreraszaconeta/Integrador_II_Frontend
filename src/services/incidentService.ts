@@ -1,29 +1,43 @@
 import { apiRequest } from './apiClient';
 import { API_BASE_URL } from './apiConfig';
-import { CreateIncidentRequest, IncidentDTO } from '../types/incident';
+import {
+  CreateIncidentRequest,
+  IncidentDTO,
+  SupportAttachmentVisibility,
+} from '../types/incident';
 
 export const incidentService = {
   /**
    * POST /api/incidents
    * Registra una nueva incidencia (manual o contextual) con cálculo automático de urgencia y prioridad en backend.
-   * Si se adjunta archivo o captura de vista, envía multipart/form-data.
+   * Si se adjuntan uno o múltiples archivos/capturas, envía multipart/form-data (hasta 5 evidencias).
    */
   createIncident: async (
     request: CreateIncidentRequest,
-    file?: File | null,
-    idempotencyKey?: string
+    fileOrFiles?: File | File[] | null,
+    idempotencyKey?: string,
+    visibility?: SupportAttachmentVisibility
   ): Promise<IncidentDTO> => {
     const extraHeaders: Record<string, string> = idempotencyKey
       ? { 'X-Idempotency-Key': idempotencyKey }
       : {};
 
-    if (file) {
+    const files = Array.isArray(fileOrFiles)
+      ? fileOrFiles.filter(Boolean)
+      : fileOrFiles
+        ? [fileOrFiles]
+        : [];
+
+    if (files.length > 0) {
       const formData = new FormData();
       formData.append(
         'request',
         new Blob([JSON.stringify(request)], { type: 'application/json' })
       );
-      formData.append('file', file);
+      files.forEach((f) => formData.append('files', f));
+      if (visibility) {
+        formData.append('visibility', visibility);
+      }
       return apiRequest<IncidentDTO>('/incidents', {
         method: 'POST',
         headers: extraHeaders,
@@ -39,25 +53,46 @@ export const incidentService = {
   },
 
   /**
-   * POST /api/incidents/{id}/attachment
-   * Adjunta una captura o archivo a una incidencia existente.
+   * POST /api/incidents/{id}/attachments
+   * Adjunta una o múltiples evidencias a una incidencia existente.
    */
-  uploadAttachment: async (id: number, file: File): Promise<IncidentDTO> => {
+  uploadAttachments: async (
+    id: number,
+    files: File[],
+    visibility?: SupportAttachmentVisibility
+  ): Promise<IncidentDTO> => {
     const formData = new FormData();
-    formData.append('file', file);
-    return apiRequest<IncidentDTO>(`/incidents/${id}/attachment`, {
+    files.forEach((f) => formData.append('files', f));
+    if (visibility) {
+      formData.append('visibility', visibility);
+    }
+    return apiRequest<IncidentDTO>(`/incidents/${id}/attachments`, {
       method: 'POST',
       body: formData,
     });
   },
 
   /**
-   * GET /api/incidents/{id}/attachment
-   * Descarga el archivo o captura adjunta a una incidencia con autenticación JWT.
+   * POST /api/incidents/{id}/attachment (retrocompatible 1 archivo)
    */
-  downloadAttachment: async (id: number, fallbackFilename = 'evidencia-incidencia.png'): Promise<void> => {
+  uploadAttachment: async (id: number, file: File): Promise<IncidentDTO> => {
+    return incidentService.uploadAttachments(id, [file]);
+  },
+
+  /**
+   * GET /api/incidents/{id}/attachments/{attachmentId}/download (o legacy /attachment)
+   * Descarga una evidencia adjunta con autenticación JWT.
+   */
+  downloadAttachment: async (
+    id: number,
+    fallbackFilename = 'evidencia-incidencia.png',
+    attachmentId?: number
+  ): Promise<void> => {
     const token = localStorage.getItem('exportrace_jwt_token');
-    const response = await fetch(`${API_BASE_URL}/incidents/${id}/attachment`, {
+    const path = attachmentId
+      ? `${API_BASE_URL}/incidents/${id}/attachments/${attachmentId}/download`
+      : `${API_BASE_URL}/incidents/${id}/attachment`;
+    const response = await fetch(path, {
       method: 'GET',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });

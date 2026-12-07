@@ -22,6 +22,8 @@ import {
   ServiceRequestSyncBadge,
   ServiceSlaBadge,
 } from '../../components/support/ServiceRequestBadges';
+import { SupportAttachmentsPanel } from '../../components/support/SupportAttachmentsPanel';
+import { useAuth } from '../../context/AuthContext';
 import { serviceRequestService } from '../../services/serviceRequestService';
 import {
   ServiceRequestRecord,
@@ -36,6 +38,8 @@ interface ServiceRequestDetailPageProps {
 export const ServiceRequestDetailPage: React.FC<
   ServiceRequestDetailPageProps
 > = ({ requestId, onNavigate }) => {
+  const { currentRole } = useAuth();
+  const isAdmin = currentRole === 'ADMINISTRADOR' || currentRole === 'SUPERADMIN';
   const [record, setRecord] = useState<ServiceRequestRecord | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -292,6 +296,38 @@ export const ServiceRequestDetailPage: React.FC<
               })}
             </div>
           </div>
+
+          {/* Evidencias adjuntas de la solicitud con estado real de sincronización Jira */}
+          <SupportAttachmentsPanel
+            attachments={record.attachments || []}
+            legacyAttachmentName={record.attachmentName}
+            legacyHasAttachment={record.hasAttachment}
+            legacyJiraSynced={record.jiraAttachmentSynced}
+            isAdmin={isAdmin}
+            onDownload={(attId, filename) =>
+              serviceRequestService.downloadAttachment(
+                record.id,
+                filename || record.attachmentName || `evidencia-${record.code}.pdf`,
+                attId
+              )
+            }
+            onUploadFiles={async (files, visibility) => {
+              const updated = await serviceRequestService.uploadAttachments(
+                record.id,
+                files,
+                visibility
+              );
+              setRecord(updated);
+            }}
+            onRetrySync={
+              isAdmin
+                ? async () => {
+                    const updated = await serviceRequestService.retrySync(record.id);
+                    setRecord(updated);
+                  }
+                : undefined
+            }
+          />
 
           {/* Respuestas del equipo de soporte (Comentarios públicos sincronizados desde Jira) */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
