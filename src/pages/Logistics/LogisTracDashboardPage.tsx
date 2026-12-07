@@ -5,6 +5,8 @@ import { DataTable, Column } from '../../components/ui/DataTable';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { Lot } from '../../types/lot';
+import { getColdChainEvaluation } from '../../utils/coldChainStatus';
+import { evaluateRequiredCertificationDocuments } from '../../utils/documentStatus';
 import { CheckCircle2, XCircle, Clock, Eye, Award, Truck } from 'lucide-react';
 
 interface LogisTracDashboardPageProps {
@@ -62,31 +64,44 @@ export const LogisTracDashboardPage: React.FC<LogisTracDashboardPageProps> = ({ 
     },
     {
       header: 'Cadena Frío',
-      cell: (item) => (
-        item.coldChainLogs.length > 0 && !item.coldChainLogs.some((c) => c.status === 'CRITICAL') ? (
-          <span className="inline-flex items-center gap-1 text-emerald-600 font-bold text-xs">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Conforme
+      cell: (item) => {
+        const cold = getColdChainEvaluation(item);
+        if (cold.compliant) {
+          return (
+            <span className="inline-flex items-center gap-1 text-emerald-600 font-bold text-xs" title={cold.detail}>
+              <CheckCircle2 className="w-3.5 h-3.5" /> {cold.shortLabel}
+            </span>
+          );
+        }
+        if (cold.tone === 'amber' || cold.tone === 'slate') {
+          return (
+            <span className="inline-flex items-center gap-1 text-amber-700 font-bold text-xs" title={cold.detail}>
+              <Clock className="w-3.5 h-3.5" /> {cold.shortLabel}
+            </span>
+          );
+        }
+        return (
+          <span className="inline-flex items-center gap-1 text-rose-600 font-bold text-xs" title={cold.detail}>
+            <XCircle className="w-3.5 h-3.5" /> {cold.shortLabel}
           </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-rose-600 font-bold text-xs">
-            <XCircle className="w-3.5 h-3.5" /> Alerta/Pendiente
-          </span>
-        )
-      ),
+        );
+      },
     },
     {
       header: 'Documentación',
-      cell: (item) => (
-        item.documents.length >= 2 ? (
-          <span className="inline-flex items-center gap-1 text-emerald-600 font-bold text-xs">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Completa ({item.documents.length})
+      cell: (item) => {
+        const docEval = evaluateRequiredCertificationDocuments(item.documents);
+        const activeDocsCount = (item.documents || []).filter((d) => d.active !== false).length;
+        return docEval.compliant ? (
+          <span className="inline-flex items-center gap-1 text-emerald-600 font-bold text-xs" title={docEval.summary}>
+            <CheckCircle2 className="w-3.5 h-3.5" /> Completa ({activeDocsCount})
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 text-amber-600 font-bold text-xs">
+          <span className="inline-flex items-center gap-1 text-amber-600 font-bold text-xs" title={docEval.summary}>
             <Clock className="w-3.5 h-3.5" /> Faltantes
           </span>
-        )
-      ),
+        );
+      },
     },
     {
       header: 'Certificación SANIPES',

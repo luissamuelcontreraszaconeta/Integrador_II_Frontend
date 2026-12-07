@@ -7,6 +7,8 @@ import { Select } from '../../components/ui/Select';
 import { AlertCard } from '../../components/ui/AlertCard';
 import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { ApiError } from '../../services/apiClient';
+import { getColdChainEvaluation } from '../../utils/coldChainStatus';
+import { evaluateRequiredCertificationDocuments } from '../../utils/documentStatus';
 import { Truck, CheckCircle2, Lock, ShieldCheck, Send, Ship, AlertTriangle } from 'lucide-react';
 
 interface DispatchPageProps {
@@ -49,14 +51,22 @@ export const DispatchPage: React.FC<DispatchPageProps> = ({ lotId, onNavigate })
     return <div className="p-8 text-slate-400">Sin lotes para despacho.</div>;
   }
 
-  // Gates calculation
+  // Gates calculation (fuente única de verdad backend para cadena de frío y P0 documentales)
   const isProdComplete = true;
   const isQAConforme = lot.qa?.organolepticResult === 'CONFORME';
-  const isColdChainConforme = lot.coldChainLogs.length > 0 && !lot.coldChainLogs.some((c) => c.status === 'CRITICAL');
-  const isDocsComplete = (lot.documents?.length || 0) >= 2;
+  const coldEval = getColdChainEvaluation(lot);
+  const isColdChainConforme = coldEval.dispatchEligible;
+  const docEval = evaluateRequiredCertificationDocuments(lot.documents);
+  const isDocsComplete = docEval.compliant;
   const isCertApproved = lot.status === 'CERTIFIED' || lot.status === 'READY_FOR_DISPATCH' || lot.status === 'DISPATCHED';
 
   const isEligible = isProdComplete && isQAConforme && isColdChainConforme && isDocsComplete && isCertApproved;
+
+  const blockingReasons: string[] = [];
+  if (!isQAConforme) blockingReasons.push('Dictamen QA organoléptico CONFORME requerido.');
+  if (!isColdChainConforme) blockingReasons.push(`Cadena de frío (${coldEval.label}): ${coldEval.detail}`);
+  if (!isDocsComplete) blockingReasons.push(`Documentación P0: ${docEval.summary}`);
+  if (!isCertApproved) blockingReasons.push('Certificado Sanitario Oficial emitido por SANIPES requerido.');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,8 +151,17 @@ export const DispatchPage: React.FC<DispatchPageProps> = ({ lotId, onNavigate })
             <span>QA Conforme</span>
             {isQAConforme ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Lock className="w-4 h-4" />}
           </div>
-          <div className={`p-3 rounded-lg border flex items-center justify-between ${isColdChainConforme ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-rose-50 border-rose-200 text-rose-700'}`}>
-            <span>Cadena Frío OK</span>
+          <div
+            className={`p-3 rounded-lg border flex items-center justify-between ${
+              isColdChainConforme
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : coldEval.tone === 'amber'
+                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                : 'bg-rose-50 border-rose-200 text-rose-700'
+            }`}
+            title={coldEval.detail}
+          >
+            <span>Cadena Frío ({coldEval.shortLabel})</span>
             {isColdChainConforme ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Lock className="w-4 h-4" />}
           </div>
           <div className={`p-3 rounded-lg border flex items-center justify-between ${isDocsComplete ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-rose-50 border-rose-200 text-rose-700'}`}>
@@ -159,13 +178,17 @@ export const DispatchPage: React.FC<DispatchPageProps> = ({ lotId, onNavigate })
           <AlertCard
             type="success"
             title="APTO PARA DESPACHO"
-            message="El lote cumple al 100% con los requerimientos de trazabilidad, control organoléptico, cadena de frío y certificado sanitario oficial emitido."
+            message={
+              coldEval.historicalNote
+                ? `El lote cumple al 100% con los requerimientos de trazabilidad, control organoléptico, cadena de frío vigente y certificado SANIPES. (${coldEval.historicalNote})`
+                : 'El lote cumple al 100% con los requerimientos de trazabilidad, control organoléptico, cadena de frío y certificado sanitario oficial emitido.'
+            }
           />
         ) : (
           <AlertCard
             type="error"
             title="DESPACHO BLOQUEADO POR REQUISITOS FALTANTES"
-            message="El sistema ExporTrace ha bloqueado la salida de planta. Se requiere dictamen QA Conforme y Certificado Sanitario Oficial emitido por SANIPES."
+            message={`El sistema ExporTrace ha bloqueado la salida de planta. ${blockingReasons.join(' ')}`}
           />
         )}
       </div>

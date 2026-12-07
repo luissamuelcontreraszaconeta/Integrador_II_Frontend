@@ -731,7 +731,11 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
       {/* TAB CONTENT: 4. CADENA DE FRIO */}
       {activeTab === 'COLD_CHAIN' && (
         <div className="space-y-6">
-          <ColdChainGraph logs={lot.coldChainLogs} />
+          <ColdChainGraph
+            logs={lot.coldChainLogs}
+            summary={lot.coldChainSummary}
+            thermalProfile={lot.thermalProfile}
+          />
 
           {/* Manual Temperature Entry Form (BR-UAT-06) */}
           {!isImmutableForEdit && (currentRole === 'SUPERADMIN' || currentRole === 'QA' || currentRole === 'ADMINISTRADOR') && (

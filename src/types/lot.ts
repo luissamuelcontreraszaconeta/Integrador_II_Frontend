@@ -1,3 +1,5 @@
+import { ColdChainIncident, ColdChainSummary, ThermalProfile } from './quality';
+
 export type LotStatus = 
   | 'REGISTERED'
   | 'UNDER_QA_INSPECTION'
@@ -68,11 +70,16 @@ export interface ColdChainRecord {
   id: string;
   recordedAt: string;
   time: string;
-  temperature: number; // in Celsius, e.g. -18.5
+  temperature: number; // in Celsius, e.g. -18.5 (inmutable)
   location: string; // e.g. 'Cámara 02 - Paita'
   responsible: string;
   status: 'NORMAL' | 'WARNING' | 'CRITICAL';
   observations?: string;
+  rectifiedAsDataEntryError?: boolean;
+  rectifiedTemperature?: number;
+  rectificationReason?: string;
+  rectifiedBy?: string;
+  rectifiedAt?: string;
 }
 
 export interface ValidationItem {
@@ -135,6 +142,9 @@ export interface Lot {
   qa?: QAInspection;
   qaInspections?: QAInspection[];
   coldChainLogs: ColdChainRecord[];
+  coldChainIncidents?: ColdChainIncident[];
+  coldChainSummary?: ColdChainSummary;
+  thermalProfile?: ThermalProfile;
   documents: LotDocument[];
   validation?: ValidationResult;
   

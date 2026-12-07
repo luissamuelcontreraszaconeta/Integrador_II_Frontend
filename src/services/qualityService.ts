@@ -132,6 +132,14 @@ export const coldChainApiService = {
     }
   },
 
+  getSummaryByLotId: async (lotId: number | string): Promise<any | null> => {
+    try {
+      return await apiRequest<any>(`/cold-chain/lot/${lotId}/summary`);
+    } catch {
+      return null;
+    }
+  },
+
   addTemperatureLog: async (
     lotId: number | string,
     data: { temperature: number; location?: string; responsible?: string; observations?: string }
@@ -151,9 +159,29 @@ export const coldChainApiService = {
 
   resolveIncident: async (
     incidentId: number | string,
-    data: { technicalJustification: string; actionsTaken?: string; observations?: string }
+    data: {
+      technicalJustification: string;
+      actionsTaken?: string;
+      observations?: string;
+      incidentCategory?: 'THERMAL_DEVIATION' | 'DATA_ENTRY_ERROR';
+      rectifiedTemperature?: number;
+    }
   ): Promise<any> => {
     return apiRequest<any>(`/cold-chain/incidents/${incidentId}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  evaluateIncidentByQa: async (
+    incidentId: number | string,
+    data: {
+      disposition: 'FAVORABLE' | 'DESFAVORABLE';
+      evaluationNotes: string;
+      rejectLot?: boolean;
+    }
+  ): Promise<any> => {
+    return apiRequest<any>(`/cold-chain/incidents/${incidentId}/qa-evaluate`, {
       method: 'POST',
       body: JSON.stringify(data),
     });
