@@ -13,6 +13,8 @@ import { QaEvidenceGallery } from '../../components/lots/QaEvidenceGallery';
 import { EditLotModal } from '../../components/lots/EditLotModal';
 import { CancelLotModal } from '../../components/lots/CancelLotModal';
 import { AnnulDocumentModal } from '../../components/lots/AnnulDocumentModal';
+import { ReplaceDocumentModal } from '../../components/lots/ReplaceDocumentModal';
+import { EditDocumentMetadataModal } from '../../components/lots/EditDocumentMetadataModal';
 import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { ApiError } from '../../services/apiClient';
 import { documentService, DOCUMENT_TYPE_OPTIONS } from '../../services/documentService';
@@ -101,6 +103,12 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
   const [annulTargetDoc, setAnnulTargetDoc] = useState<LotDocument | null>(null);
   const [isAnnullingDoc, setIsAnnullingDoc] = useState(false);
   const [annulError, setAnnulError] = useState<string | null>(null);
+  const [replaceTargetDoc, setReplaceTargetDoc] = useState<LotDocument | null>(null);
+  const [isReplacingDoc, setIsReplacingDoc] = useState(false);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const [editMetaTargetDoc, setEditMetaTargetDoc] = useState<LotDocument | null>(null);
+  const [isEditingMetaDoc, setIsEditingMetaDoc] = useState(false);
+  const [editMetaError, setEditMetaError] = useState<string | null>(null);
   const [showHistoricalDocs, setShowHistoricalDocs] = useState(true);
   const [docStatusOverrides, setDocStatusOverrides] = useState<
     Record<
@@ -341,6 +349,90 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
     setAnnulError(null);
     setOpError(null);
     setAnnulTargetDoc(doc);
+  };
+
+  const handleOpenReplaceModal = (doc: LotDocument) => {
+    setReplaceError(null);
+    setOpError(null);
+    setReplaceTargetDoc(doc);
+  };
+
+  const handleConfirmReplaceDoc = async (file: File, reason: string) => {
+    if (!replaceTargetDoc) return;
+    setIsReplacingDoc(true);
+    setReplaceError(null);
+    setOpError(null);
+    try {
+      const created = await documentService.uploadLotDocument(lot.id, file, replaceTargetDoc.type, {
+        replace: true,
+        replacementReason: reason,
+        expectedDocumentId: replaceTargetDoc.id,
+        expectedLockVersion: replaceTargetDoc.lockVersion,
+      });
+      setReplaceTargetDoc(null);
+      setShowHistoricalDocs(true);
+      await refreshData();
+      setOpSuccess(
+        `Archivo reemplazado correctamente: nueva versión v${created.version ?? 2} ("${created.name}") activa. La versión anterior se conservó en el historial.`
+      );
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      if (apiErr?.status === 409) {
+        await refreshData();
+      }
+      const msg = apiErr?.message || 'No se pudo reemplazar el archivo PDF. El documento vigente se mantuvo intacto.';
+      setReplaceError(msg);
+      setOpError({
+        message: msg,
+        action: `Reemplazar archivo ${replaceTargetDoc.name} (${replaceTargetDoc.type}) en lote ${lot.code}`,
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
+    } finally {
+      setIsReplacingDoc(false);
+    }
+  };
+
+  const handleOpenEditMetaModal = (doc: LotDocument) => {
+    setEditMetaError(null);
+    setOpError(null);
+    setEditMetaTargetDoc(doc);
+  };
+
+  const handleConfirmEditMeta = async (name: string, reason: string) => {
+    if (!editMetaTargetDoc) return;
+    setIsEditingMetaDoc(true);
+    setEditMetaError(null);
+    setOpError(null);
+    try {
+      const updated = await documentService.updateLotDocumentMetadata(editMetaTargetDoc.id, {
+        name,
+        reason,
+        expectedLockVersion: editMetaTargetDoc.lockVersion,
+      });
+      setEditMetaTargetDoc(null);
+      await refreshData();
+      setOpSuccess(
+        `Metadato permitido actualizado: "${updated.name}" (v${updated.version ?? 1}, SHA-256 intacto).`
+      );
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      if (apiErr?.status === 409) {
+        await refreshData();
+      }
+      const msg = apiErr?.message || 'No se pudo actualizar el nombre del documento.';
+      setEditMetaError(msg);
+      setOpError({
+        message: msg,
+        action: `Editar metadato permitido del documento ${editMetaTargetDoc.name} en lote ${lot.code}`,
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
+    } finally {
+      setIsEditingMetaDoc(false);
+    }
   };
 
   const handleConfirmAnnulDoc = async (reason: string) => {
@@ -972,12 +1064,12 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
                         slate: 'bg-slate-50 text-slate-600 border-slate-200',
                       };
                       return (
-                        <div key={doc.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                        <div key={doc.id} className="py-4 flex flex-col gap-3 text-xs">
                           <div className="flex items-start gap-3 min-w-0">
                             <FileText className="w-5 h-5 text-[#0F6CBD] shrink-0 mt-0.5" />
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-semibold text-slate-800 truncate">{doc.name}</span>
+                                <span className="text-sm font-semibold text-slate-900 break-all">{doc.name}</span>
                                 <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] font-semibold">
                                   {doc.type} • v{doc.version ?? 1}
                                 </span>
@@ -1012,17 +1104,17 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
                                   </span>
                                 )}
                               </div>
-                              <span className="text-[11px] text-slate-500 block mt-0.5">
+                              <span className="text-[11px] text-slate-500 block">
                                 Subido por {doc.uploadedBy} el {new Date(doc.uploadedAt).toLocaleDateString()} ({doc.size})
                               </span>
                               {override?.detailMessage && (
-                                <span className="text-[11px] text-slate-600 block mt-0.5">
+                                <span className="text-[11px] text-slate-600 block">
                                   {override.detailMessage}
                                 </span>
                               )}
                             </div>
                           </div>
-                          <div className="shrink-0 flex flex-wrap items-center gap-2">
+                          <div className="pl-8 flex flex-wrap items-center gap-2">
                             {resolved.canVerify && (
                               <Button
                                 variant="ghost"
@@ -1045,6 +1137,28 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
                                 icon={<Download className="w-3.5 h-3.5" />}
                               >
                                 Descargar
+                              </Button>
+                            )}
+                            {canUploadDocs && (
+                              <Button
+                                variant="teal"
+                                size="sm"
+                                type="button"
+                                onClick={() => handleOpenReplaceModal(doc)}
+                                icon={<Upload className="w-3.5 h-3.5" />}
+                              >
+                                Reemplazar archivo
+                              </Button>
+                            )}
+                            {canUploadDocs && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                type="button"
+                                onClick={() => handleOpenEditMetaModal(doc)}
+                                icon={<Edit3 className="w-3.5 h-3.5" />}
+                              >
+                                Editar nombre
                               </Button>
                             )}
                             {resolved.canAnnul && canAnnulDocs && (
@@ -1273,6 +1387,36 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
           }
         }}
         onConfirm={handleConfirmAnnulDoc}
+      />
+
+      <ReplaceDocumentModal
+        isOpen={Boolean(replaceTargetDoc)}
+        document={replaceTargetDoc}
+        lotCode={lot.code}
+        isSubmitting={isReplacingDoc}
+        errorMsg={replaceError}
+        onClose={() => {
+          if (!isReplacingDoc) {
+            setReplaceTargetDoc(null);
+            setReplaceError(null);
+          }
+        }}
+        onConfirm={handleConfirmReplaceDoc}
+      />
+
+      <EditDocumentMetadataModal
+        isOpen={Boolean(editMetaTargetDoc)}
+        document={editMetaTargetDoc}
+        lotCode={lot.code}
+        isSubmitting={isEditingMetaDoc}
+        errorMsg={editMetaError}
+        onClose={() => {
+          if (!isEditingMetaDoc) {
+            setEditMetaTargetDoc(null);
+            setEditMetaError(null);
+          }
+        }}
+        onConfirm={handleConfirmEditMeta}
       />
     </div>
   );
