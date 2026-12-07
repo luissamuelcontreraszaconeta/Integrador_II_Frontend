@@ -228,36 +228,6 @@ export interface CreateServiceRequestInput {
   requesterArea: string;
 }
 
-async function uploadServiceRequestAttachment(
-  serviceRequestId: number,
-  file: File
-): Promise<BackendServiceRequestDTO> {
-  const token = localStorage.getItem('exportrace_jwt_token');
-  const formData = new FormData();
-  formData.append('file', file);
-
-  const headers: Record<string, string> = {};
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  const response = await fetch(
-    `${API_BASE_URL}/service-requests/${serviceRequestId}/attachment`,
-    {
-      method: 'POST',
-      credentials: 'include',
-      headers,
-      body: formData,
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Error al adjuntar archivo (HTTP ${response.status})`);
-  }
-
-  return (await response.json()) as BackendServiceRequestDTO;
-}
-
 export const serviceRequestService = {
   /**
    * Obtiene las solicitudes del usuario autenticado desde el backend real (/api/service-requests/my).
