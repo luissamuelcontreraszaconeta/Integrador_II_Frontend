@@ -1,3 +1,5 @@
+import type { SupportAttachmentItem } from './incident';
+
 export type ServiceCatalogCode =
   | 'SR-INF-01'
   | 'SR-INF-02'
@@ -93,6 +95,8 @@ export interface ServiceRequestRecord {
   attachmentName?: string;
   hasAttachment?: boolean;
   jiraAttachmentSynced?: boolean;
+  attachments?: SupportAttachmentItem[];
+  attachmentsPendingSyncCount?: number;
   submittedFields: ServiceRequestSubmittedField[];
   comments?: ServiceRequestCommentItem[];
 }

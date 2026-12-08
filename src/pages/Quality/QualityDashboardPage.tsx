@@ -6,6 +6,7 @@ import { DataTable, Column } from '../../components/ui/DataTable';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { Button } from '../../components/ui/Button';
 import { Lot } from '../../types/lot';
+import { getColdChainEvaluation } from '../../utils/coldChainStatus';
 import { ShieldCheck, Clock, CheckCircle2, AlertTriangle, Eye, Plus } from 'lucide-react';
 
 interface QualityDashboardPageProps {
@@ -28,7 +29,7 @@ export const QualityDashboardPage: React.FC<QualityDashboardPageProps> = ({ onNa
   );
   const qaConformes = lots.filter((l) => l.qa && l.qa.organolepticResult === 'CONFORME');
   const qaObservados = lots.filter((l) => l.status === 'OBSERVED');
-  const coldChainAlerts = lots.filter((l) => l.coldChainLogs.some((c) => c.status === 'CRITICAL'));
+  const coldChainAlerts = lots.filter((l) => getColdChainEvaluation(l).hasActiveAlert);
 
   const columns: Column<Lot>[] = [
     {

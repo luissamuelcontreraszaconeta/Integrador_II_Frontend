@@ -83,6 +83,30 @@ export interface CreateIncidentRequest {
   sanitizedErrorMessage?: string;
 }
 
+export type SupportAttachmentVisibility = 'PUBLIC' | 'INTERNAL';
+
+export interface SupportAttachmentItem {
+  id: number;
+  entityType: 'INCIDENT' | 'SERVICE_REQUEST';
+  entityId: number;
+  originalName: string;
+  mimeType: string;
+  fileSize: number;
+  sha256: string;
+  visibility: SupportAttachmentVisibility;
+  syncStatus: JiraSyncStatus;
+  syncStatusLabel: string;
+  syncAttempts: number;
+  jiraIssueKey?: string | null;
+  jiraAttachmentId?: string | null;
+  jiraSyncedAt?: string | null;
+  uploadedByEmail: string;
+  createdAt: string;
+  piiPurged: boolean;
+  downloadUrl?: string | null;
+  syncDetail?: string | null;
+}
+
 export interface IncidentDTO {
   id: number;
   code: string;
@@ -114,6 +138,8 @@ export interface IncidentDTO {
   attachmentSize?: number | null;
   hasAttachment?: boolean;
   jiraAttachmentSynced?: boolean;
+  attachments?: SupportAttachmentItem[];
+  attachmentsPendingSyncCount?: number;
   reporterUsername: string;
   reporterRole: string;
   createdAt: string;

@@ -12,11 +12,18 @@ import { ExpedienteDigitalView } from '../../components/lots/ExpedienteDigitalVi
 import { QaEvidenceGallery } from '../../components/lots/QaEvidenceGallery';
 import { EditLotModal } from '../../components/lots/EditLotModal';
 import { CancelLotModal } from '../../components/lots/CancelLotModal';
+import { AnnulDocumentModal } from '../../components/lots/AnnulDocumentModal';
+import { ReplaceDocumentModal } from '../../components/lots/ReplaceDocumentModal';
+import { EditDocumentMetadataModal } from '../../components/lots/EditDocumentMetadataModal';
 import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { ApiError } from '../../services/apiClient';
 import { documentService, DOCUMENT_TYPE_OPTIONS } from '../../services/documentService';
 import { formatWeightQuantity, parseTemperatureInput, sanitizeDecimalInput } from '../../utils/numericInput';
-import { resolveDocumentStatus } from '../../utils/documentStatus';
+import {
+  evaluateRequiredCertificationDocuments,
+  getDocumentLifecycleStatus,
+  resolveDocumentStatus,
+} from '../../utils/documentStatus';
 import {
   DocumentAvailabilityStatus,
   DocumentIntegrityStatus,
@@ -57,7 +64,7 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
     cancelLot,
     refreshData,
   } = useLots();
-  const { currentRole } = useAuth();
+  const { currentRole, currentUser } = useAuth();
 
   React.useEffect(() => {
     refreshData();
@@ -93,6 +100,16 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const [verifyingDocId, setVerifyingDocId] = useState<string | null>(null);
+  const [annulTargetDoc, setAnnulTargetDoc] = useState<LotDocument | null>(null);
+  const [isAnnullingDoc, setIsAnnullingDoc] = useState(false);
+  const [annulError, setAnnulError] = useState<string | null>(null);
+  const [replaceTargetDoc, setReplaceTargetDoc] = useState<LotDocument | null>(null);
+  const [isReplacingDoc, setIsReplacingDoc] = useState(false);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
+  const [editMetaTargetDoc, setEditMetaTargetDoc] = useState<LotDocument | null>(null);
+  const [isEditingMetaDoc, setIsEditingMetaDoc] = useState(false);
+  const [editMetaError, setEditMetaError] = useState<string | null>(null);
+  const [showHistoricalDocs, setShowHistoricalDocs] = useState(true);
   const [docStatusOverrides, setDocStatusOverrides] = useState<
     Record<
       string,
@@ -149,15 +166,57 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
       currentRole === 'ADMINISTRADOR' ||
       currentRole === 'SUPERADMIN');
 
+  // Permiso granular RBAC DOCUMENT_ANNUL (el backend es siempre la autoridad definitiva)
+  const hasDocumentAnnulPermission = Boolean(currentUser?.permissions?.includes('DOCUMENT_ANNUL'));
+  const isPostValidationLot =
+    lot.status === 'READY_FOR_CERTIFICATION' || lot.status === 'IN_CERTIFICATION';
+
+  const allowedDocTypeValues: string[] = (() => {
+    if (currentRole === 'SUPERADMIN' || currentRole === 'ADMINISTRADOR') {
+      return DOCUMENT_TYPE_OPTIONS.map((o) => o.value);
+    }
+    if (currentRole === 'PRODUCCION') {
+      return ['DECLARACION_JURADA', 'TICKET_PESAJE', 'OTRO'];
+    }
+    if (currentRole === 'LOGISTICA') {
+      return ['CERTIFICADO_ORIGEN', 'REGISTRO_SANITARIO', 'OTRO'];
+    }
+    if (currentRole === 'QA') {
+      return hasDocumentAnnulPermission
+        ? DOCUMENT_TYPE_OPTIONS.map((o) => o.value)
+        : ['INFORME_ENSAYO', 'REGISTRO_SANITARIO', 'OTRO'];
+    }
+    return [];
+  })();
+
+  const allowedDocTypeOptions = DOCUMENT_TYPE_OPTIONS.filter((o) =>
+    allowedDocTypeValues.includes(o.value)
+  );
+
+  const effectiveUploadDocType = allowedDocTypeValues.includes(docType)
+    ? docType
+    : allowedDocTypeValues[0] || 'OTRO';
+
   const canUploadDocs =
     !isImmutableForEdit &&
-    (currentRole === 'PRODUCCION' ||
-      currentRole === 'QA' ||
-      currentRole === 'LOGISTICA' ||
-      currentRole === 'ADMINISTRADOR' ||
-      currentRole === 'SUPERADMIN');
+    allowedDocTypeValues.length > 0 &&
+    !(isPostValidationLot && (currentRole === 'PRODUCCION' || (currentRole === 'QA' && !hasDocumentAnnulPermission)));
 
-  const activeDocs = lot.documents.filter((d) => d.active !== false);
+  const canMutateDocType = (rawType?: string) => {
+    if (!canUploadDocs) return false;
+    const normalized = (rawType || 'OTRO').toUpperCase();
+    return allowedDocTypeValues.includes(normalized);
+  };
+
+  const canAnnulDocs = !isImmutableForEdit && hasDocumentAnnulPermission;
+
+  const activeDocs = lot.documents.filter(
+    (d) => d.active !== false && getDocumentLifecycleStatus(d) === 'ACTIVE'
+  );
+  const historicalDocs = lot.documents.filter(
+    (d) => d.active === false || getDocumentLifecycleStatus(d) !== 'ACTIVE'
+  );
+  const docP0Evaluation = evaluateRequiredCertificationDocuments(lot.documents);
 
   const handleRunValidation = async () => {
     setIsValidating(true);
@@ -237,14 +296,14 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
 
     setIsUploadingDoc(true);
     try {
-      const uploaded = await documentService.uploadLotDocument(lot.id, file, docType);
+      const uploaded = await documentService.uploadLotDocument(lot.id, file, effectiveUploadDocType);
       await refreshData();
       setOpSuccess(`Documento "${uploaded.name}" (v${uploaded.version || 1}) cargado correctamente.`);
     } catch (err: unknown) {
       const apiErr = err as ApiError;
       setOpError({
         message: apiErr?.message || 'No se pudo cargar el documento PDF.',
-        action: `Subir documento ${docType} al lote ${lot.code}`,
+        action: `Subir documento ${effectiveUploadDocType} al lote ${lot.code}`,
         status: apiErr?.status,
         code: apiErr?.errorCode,
         reqId: apiErr?.technicalRequestId,
@@ -311,9 +370,142 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
     setDocType(doc.type || 'DECLARACION_JURADA');
     setOpError(null);
     setOpSuccess(
-      `Seleccione el archivo PDF real para regularizar "${doc.name}" como nueva versión (${doc.type}). El registro histórico se conservará intacto.`
+      `Seleccione el archivo PDF real para cargar una nueva versión válida de "${doc.name}" (${doc.type}). El historial anterior se conservará intacto.`
     );
     setTimeout(() => docFileInputRef.current?.click(), 50);
+  };
+
+  const handleOpenAnnulModal = (doc: LotDocument) => {
+    setAnnulError(null);
+    setOpError(null);
+    setAnnulTargetDoc(doc);
+  };
+
+  const handleOpenReplaceModal = (doc: LotDocument) => {
+    setReplaceError(null);
+    setOpError(null);
+    setReplaceTargetDoc(doc);
+  };
+
+  const handleConfirmReplaceDoc = async (file: File, reason: string) => {
+    if (!replaceTargetDoc) return;
+    setIsReplacingDoc(true);
+    setReplaceError(null);
+    setOpError(null);
+    try {
+      const created = await documentService.uploadLotDocument(lot.id, file, replaceTargetDoc.type, {
+        replace: true,
+        replacementReason: reason,
+        expectedDocumentId: replaceTargetDoc.id,
+        expectedLockVersion: replaceTargetDoc.lockVersion,
+      });
+      setReplaceTargetDoc(null);
+      setShowHistoricalDocs(true);
+      await refreshData();
+      setOpSuccess(
+        `Archivo reemplazado correctamente: nueva versión v${created.version ?? 2} ("${created.name}") activa. La versión anterior se conservó en el historial.`
+      );
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      if (apiErr?.status === 409) {
+        await refreshData();
+      }
+      const msg = apiErr?.message || 'No se pudo reemplazar el archivo PDF. El documento vigente se mantuvo intacto.';
+      setReplaceError(msg);
+      setOpError({
+        message: msg,
+        action: `Reemplazar archivo ${replaceTargetDoc.name} (${replaceTargetDoc.type}) en lote ${lot.code}`,
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
+    } finally {
+      setIsReplacingDoc(false);
+    }
+  };
+
+  const handleOpenEditMetaModal = (doc: LotDocument) => {
+    setEditMetaError(null);
+    setOpError(null);
+    setEditMetaTargetDoc(doc);
+  };
+
+  const handleConfirmEditMeta = async (name: string, reason: string) => {
+    if (!editMetaTargetDoc) return;
+    setIsEditingMetaDoc(true);
+    setEditMetaError(null);
+    setOpError(null);
+    try {
+      const updated = await documentService.updateLotDocumentMetadata(editMetaTargetDoc.id, {
+        name,
+        reason,
+        expectedLockVersion: editMetaTargetDoc.lockVersion,
+      });
+      setEditMetaTargetDoc(null);
+      await refreshData();
+      setOpSuccess(
+        `Metadato permitido actualizado: "${updated.name}" (v${updated.version ?? 1}, SHA-256 intacto).`
+      );
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      if (apiErr?.status === 409) {
+        await refreshData();
+      }
+      const msg = apiErr?.message || 'No se pudo actualizar el nombre del documento.';
+      setEditMetaError(msg);
+      setOpError({
+        message: msg,
+        action: `Editar metadato permitido del documento ${editMetaTargetDoc.name} en lote ${lot.code}`,
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
+    } finally {
+      setIsEditingMetaDoc(false);
+    }
+  };
+
+  const handleConfirmAnnulDoc = async (reason: string) => {
+    if (!annulTargetDoc) return;
+    setIsAnnullingDoc(true);
+    setAnnulError(null);
+    setOpError(null);
+    try {
+      await documentService.annulLotDocument(annulTargetDoc.id, {
+        reason,
+        expectedLockVersion: annulTargetDoc.lockVersion,
+      });
+      const targetName = annulTargetDoc.name;
+      const targetType = annulTargetDoc.type;
+      setAnnulTargetDoc(null);
+      setShowHistoricalDocs(true);
+      await refreshData();
+      setOpSuccess(
+        `Documento "${targetName}" (${targetType}) anulado lógicamente con auditoría. Los requisitos P0 del lote han sido reevaluados.`
+      );
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      if (apiErr?.status === 409) {
+        await refreshData();
+      }
+      const message =
+        apiErr?.status === 403
+          ? 'Permiso denegado (HTTP 403): su cuenta no posee el permiso DOCUMENT_ANNUL.'
+          : apiErr?.status === 409
+          ? apiErr?.message ||
+            'Conflicto de concurrencia o expediente bloqueado (HTTP 409). Se actualizó el estado del lote.'
+          : apiErr?.message || 'No se pudo anular el documento.';
+      setAnnulError(message);
+      setOpError({
+        message,
+        action: `Anular lógicamente documento ${annulTargetDoc.name} (${annulTargetDoc.type}) en lote ${lot.code}`,
+        status: apiErr?.status,
+        code: apiErr?.errorCode,
+        reqId: apiErr?.technicalRequestId,
+      });
+    } finally {
+      setIsAnnullingDoc(false);
+    }
   };
 
   const handleDownloadDoc = async (doc: LotDocument) => {
@@ -731,7 +923,11 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
       {/* TAB CONTENT: 4. CADENA DE FRIO */}
       {activeTab === 'COLD_CHAIN' && (
         <div className="space-y-6">
-          <ColdChainGraph logs={lot.coldChainLogs} />
+          <ColdChainGraph
+            logs={lot.coldChainLogs}
+            summary={lot.coldChainSummary}
+            thermalProfile={lot.thermalProfile}
+          />
 
           {/* Manual Temperature Entry Form (BR-UAT-06) */}
           {!isImmutableForEdit && (currentRole === 'SUPERADMIN' || currentRole === 'QA' || currentRole === 'ADMINISTRADOR') && (
@@ -809,12 +1005,12 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   aria-label="Tipo de documento PDF"
-                  value={docType}
+                  value={effectiveUploadDocType}
                   onChange={(e) => setDocType(e.target.value)}
                   disabled={isUploadingDoc}
                   className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0F6CBD]/20 focus:border-[#0F6CBD]"
                 >
-                  {DOCUMENT_TYPE_OPTIONS.map((opt) => (
+                  {allowedDocTypeOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
@@ -841,6 +1037,29 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
             )}
           </div>
 
+          {/* Banner de estado P0 documental en tiempo real */}
+          <div
+            className={`p-3 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+              docP0Evaluation.compliant
+                ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                : docP0Evaluation.storageTemporarilyUnavailable
+                ? 'bg-orange-50/70 border-orange-200 text-orange-900'
+                : 'bg-amber-50/70 border-amber-200 text-amber-900'
+            }`}
+          >
+            <div>
+              <span className="font-bold">
+                {docP0Evaluation.compliant
+                  ? 'Requisitos P0 documentales completos'
+                  : 'Requisitos P0 documentales pendientes'}
+              </span>
+              <span className="block text-[11px] mt-0.5">{docP0Evaluation.summary}</span>
+            </div>
+            <span className="font-mono text-[11px] font-semibold">
+              Vigentes: {activeDocs.length} · Historial: {historicalDocs.length}
+            </span>
+          </div>
+
           {lot.documents.length === 0 ? (
             <div className="py-10 text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-300 space-y-2">
               <FileText className="w-8 h-8 text-slate-400 mx-auto" />
@@ -852,108 +1071,265 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {lot.documents.map((doc) => {
-                const override = docStatusOverrides[doc.id];
-                const resolved = resolveDocumentStatus(doc, override);
-                const toneClasses: Record<string, string> = {
-                  emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                  amber: 'bg-amber-50 text-amber-800 border-amber-200',
-                  rose: 'bg-rose-50 text-rose-700 border-rose-200',
-                  orange: 'bg-orange-50 text-orange-800 border-orange-200',
-                  slate: 'bg-slate-50 text-slate-600 border-slate-200',
-                };
-                return (
-                  <div key={doc.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <FileText className="w-5 h-5 text-[#0F6CBD] shrink-0 mt-0.5" />
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-slate-800 truncate">{doc.name}</span>
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] font-semibold">
-                            {doc.type} • v{doc.version ?? 1}
-                          </span>
-                          {doc.active === false && (
-                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px]">
-                              Versión archivada
-                            </span>
-                          )}
-                          <span
-                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${toneClasses[resolved.availabilityBadge.tone]}`}
-                            title={resolved.availabilityBadge.title}
-                          >
-                            {resolved.availability === 'AVAILABLE' ? (
-                              <CheckCircle2 className="w-3 h-3" />
-                            ) : resolved.availability === 'UNAVAILABLE' || resolved.availability === 'STORAGE_UNAVAILABLE' ? (
-                              <AlertTriangle className="w-3 h-3" />
-                            ) : null}
-                            {resolved.availabilityBadge.label}
-                          </span>
-                          {resolved.integrityBadge && (
-                            <span
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] ${toneClasses[resolved.integrityBadge.tone]}`}
-                              title={resolved.integrityBadge.title}
-                            >
-                              {resolved.integrity === 'VERIFIED' ? (
-                                <FileCheck className="w-3 h-3" />
-                              ) : resolved.integrity === 'COMPROMISED' ? (
-                                <AlertTriangle className="w-3 h-3" />
-                              ) : null}
-                              {resolved.integrityBadge.label}
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-slate-500 block mt-0.5">
-                          Subido por {doc.uploadedBy} el {new Date(doc.uploadedAt).toLocaleDateString()} ({doc.size})
-                        </span>
-                        {override?.detailMessage && (
-                          <span className="text-[11px] text-slate-600 block mt-0.5">
-                            {override.detailMessage}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="shrink-0 flex flex-wrap items-center gap-2">
-                      {resolved.canVerify && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          type="button"
-                          isLoading={verifyingDocId === doc.id}
-                          onClick={() => handleVerifyDoc(doc)}
-                          icon={<ShieldCheck className="w-3.5 h-3.5" />}
-                        >
-                          Verificar
-                        </Button>
-                      )}
-                      {resolved.canDownload && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          isLoading={downloadingDocId === doc.id}
-                          onClick={() => handleDownloadDoc(doc)}
-                          icon={<Download className="w-3.5 h-3.5" />}
-                        >
-                          Descargar
-                        </Button>
-                      )}
-                      {resolved.canRegularize && canUploadDocs && (
-                        <Button
-                          variant="teal"
-                          size="sm"
-                          type="button"
-                          disabled={isUploadingDoc}
-                          onClick={() => handleRegularizeDoc(doc)}
-                          icon={<Upload className="w-3.5 h-3.5" />}
-                        >
-                          Regularizar (nueva versión)
-                        </Button>
-                      )}
-                    </div>
+            <div className="space-y-5">
+              {/* Sección 1: Documentos Vigentes (ACTIVE) */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Documentos Vigentes ({activeDocs.length})
+                </h4>
+                {activeDocs.length === 0 ? (
+                  <div className="p-4 text-xs text-amber-800 bg-amber-50/60 border border-amber-200 rounded-lg">
+                    No existen documentos vigentes activos en este expediente. Cargue una nueva versión PDF para cumplir los requisitos P0.
                   </div>
-                );
-              })}
+                ) : (
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg px-4">
+                    {activeDocs.map((doc) => {
+                      const override = docStatusOverrides[doc.id];
+                      const resolved = resolveDocumentStatus(doc, override);
+                      const toneClasses: Record<string, string> = {
+                        emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                        amber: 'bg-amber-50 text-amber-800 border-amber-200',
+                        rose: 'bg-rose-50 text-rose-700 border-rose-200',
+                        orange: 'bg-orange-50 text-orange-800 border-orange-200',
+                        slate: 'bg-slate-50 text-slate-600 border-slate-200',
+                      };
+                      return (
+                        <div key={doc.id} className="py-4 flex flex-col gap-3 text-xs">
+                          <div className="flex items-start gap-3 min-w-0">
+                            <FileText className="w-5 h-5 text-[#0F6CBD] shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-semibold text-slate-900 break-all">{doc.name}</span>
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] font-semibold">
+                                  {doc.type} • v{doc.version ?? 1}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${toneClasses[resolved.lifecycleBadge.tone]}`}
+                                  title={resolved.lifecycleBadge.title}
+                                >
+                                  {resolved.lifecycleBadge.label}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${toneClasses[resolved.availabilityBadge.tone]}`}
+                                  title={resolved.availabilityBadge.title}
+                                >
+                                  {resolved.availability === 'AVAILABLE' ? (
+                                    <CheckCircle2 className="w-3 h-3" />
+                                  ) : resolved.availability === 'UNAVAILABLE' || resolved.availability === 'STORAGE_UNAVAILABLE' ? (
+                                    <AlertTriangle className="w-3 h-3" />
+                                  ) : null}
+                                  {resolved.availabilityBadge.label}
+                                </span>
+                                {resolved.integrityBadge && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[10px] ${toneClasses[resolved.integrityBadge.tone]}`}
+                                    title={resolved.integrityBadge.title}
+                                  >
+                                    {resolved.integrity === 'VERIFIED' ? (
+                                      <FileCheck className="w-3 h-3" />
+                                    ) : resolved.integrity === 'COMPROMISED' ? (
+                                      <AlertTriangle className="w-3 h-3" />
+                                    ) : null}
+                                    {resolved.integrityBadge.label}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] text-slate-500 block">
+                                Subido por {doc.uploadedBy} el {new Date(doc.uploadedAt).toLocaleDateString()} ({doc.size})
+                              </span>
+                              {override?.detailMessage && (
+                                <span className="text-[11px] text-slate-600 block">
+                                  {override.detailMessage}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="pl-8 flex flex-wrap items-center gap-2">
+                            {resolved.canVerify && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                type="button"
+                                isLoading={verifyingDocId === doc.id}
+                                onClick={() => handleVerifyDoc(doc)}
+                                icon={<ShieldCheck className="w-3.5 h-3.5" />}
+                              >
+                                Verificar
+                              </Button>
+                            )}
+                            {resolved.canDownload && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                type="button"
+                                isLoading={downloadingDocId === doc.id}
+                                onClick={() => handleDownloadDoc(doc)}
+                                icon={<Download className="w-3.5 h-3.5" />}
+                              >
+                                Descargar
+                              </Button>
+                            )}
+                            {canMutateDocType(doc.type) && (
+                              <Button
+                                variant="teal"
+                                size="sm"
+                                type="button"
+                                onClick={() => handleOpenReplaceModal(doc)}
+                                icon={<Upload className="w-3.5 h-3.5" />}
+                              >
+                                Reemplazar archivo
+                              </Button>
+                            )}
+                            {canMutateDocType(doc.type) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                type="button"
+                                onClick={() => handleOpenEditMetaModal(doc)}
+                                icon={<Edit3 className="w-3.5 h-3.5" />}
+                              >
+                                Editar nombre
+                              </Button>
+                            )}
+                            {resolved.canAnnul && canAnnulDocs && (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                type="button"
+                                onClick={() => handleOpenAnnulModal(doc)}
+                                icon={<Ban className="w-3.5 h-3.5" />}
+                              >
+                                Anular documento
+                              </Button>
+                            )}
+                            {resolved.canRegularize && canMutateDocType(doc.type) && (
+                              <Button
+                                variant="teal"
+                                size="sm"
+                                type="button"
+                                disabled={isUploadingDoc}
+                                onClick={() => handleRegularizeDoc(doc)}
+                                icon={<Upload className="w-3.5 h-3.5" />}
+                              >
+                                Regularizar (nueva versión)
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Sección 2: Historial Documental Diferenciado (Reemplazados y Anulados) */}
+              {historicalDocs.length > 0 && (
+                <div className="space-y-2 border-t border-slate-200 pt-4">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                      <History className="w-3.5 h-3.5" />
+                      Historial Documental — Reemplazados y Anulados ({historicalDocs.length})
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setShowHistoricalDocs((v) => !v)}
+                      className="text-xs font-semibold text-[#0F6CBD] hover:underline"
+                    >
+                      {showHistoricalDocs ? 'Ocultar historial' : 'Mostrar historial'}
+                    </button>
+                  </div>
+
+                  {showHistoricalDocs && (
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg px-4 bg-slate-50/50">
+                      {historicalDocs.map((doc) => {
+                        const override = docStatusOverrides[doc.id];
+                        const resolved = resolveDocumentStatus(doc, override);
+                        const isAnnulled = resolved.lifecycle === 'ANNULLED';
+                        const toneClasses: Record<string, string> = {
+                          emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                          amber: 'bg-amber-50 text-amber-800 border-amber-200',
+                          rose: 'bg-rose-50 text-rose-700 border-rose-200',
+                          orange: 'bg-orange-50 text-orange-800 border-orange-200',
+                          slate: 'bg-slate-100 text-slate-600 border-slate-200',
+                        };
+
+                        return (
+                          <div key={doc.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                            <div className="flex items-start gap-3 min-w-0">
+                              {isAnnulled ? (
+                                <Ban className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+                              ) : (
+                                <FileText className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className={`font-semibold truncate ${isAnnulled ? 'line-through text-slate-500' : 'text-slate-700'}`}>
+                                    {doc.name}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-700 font-mono text-[10px] font-semibold">
+                                    {doc.type} • v{doc.version ?? 1}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold ${toneClasses[resolved.lifecycleBadge.tone]}`}
+                                    title={resolved.lifecycleBadge.title}
+                                  >
+                                    {resolved.lifecycleBadge.label}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] ${toneClasses[resolved.availabilityBadge.tone]}`}
+                                    title={resolved.availabilityBadge.title}
+                                  >
+                                    {resolved.availabilityBadge.label}
+                                  </span>
+                                </div>
+                                <span className="text-[11px] text-slate-500 block mt-0.5">
+                                  Subido por {doc.uploadedBy} el {new Date(doc.uploadedAt).toLocaleDateString()} ({doc.size})
+                                  {doc.sha256 ? ` · SHA-256: ${doc.sha256.slice(0, 12)}...` : ''}
+                                </span>
+                                {isAnnulled && (
+                                  <div className="mt-1 p-2 rounded bg-rose-50/70 border border-rose-200 text-[11px] text-rose-900">
+                                    <span className="font-semibold">
+                                      Anulado por {doc.annulledBy || 'Autorizado'} ({doc.annulledRole || 'RBAC'})
+                                      {doc.annulledAt ? ` el ${new Date(doc.annulledAt).toLocaleString('es-PE')}` : ''}:
+                                    </span>{' '}
+                                    {doc.annulledReason || 'Anulación lógica registrada en auditoría.'}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <div className="shrink-0 flex flex-wrap items-center gap-2">
+                              {isAnnulled && canMutateDocType(doc.type) && (
+                                <Button
+                                  variant="teal"
+                                  size="sm"
+                                  type="button"
+                                  disabled={isUploadingDoc}
+                                  onClick={() => handleRegularizeDoc(doc)}
+                                  icon={<Upload className="w-3.5 h-3.5" />}
+                                >
+                                  Cargar nueva versión
+                                </Button>
+                              )}
+                              {!isAnnulled && resolved.canDownload && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  type="button"
+                                  isLoading={downloadingDocId === doc.id}
+                                  onClick={() => handleDownloadDoc(doc)}
+                                  icon={<Download className="w-3.5 h-3.5" />}
+                                >
+                                  Descargar histórica
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1026,6 +1402,51 @@ export const LotDetailPage: React.FC<LotDetailPageProps> = ({ lotId, onNavigate 
           setOpSuccess(`Lote ${lot.code} anulado lógicamente y registrado en auditoría.`);
         }}
         onNavigate={onNavigate}
+      />
+
+      <AnnulDocumentModal
+        isOpen={Boolean(annulTargetDoc)}
+        document={annulTargetDoc}
+        lotCode={lot.code}
+        isSubmitting={isAnnullingDoc}
+        errorMsg={annulError}
+        onClose={() => {
+          if (!isAnnullingDoc) {
+            setAnnulTargetDoc(null);
+            setAnnulError(null);
+          }
+        }}
+        onConfirm={handleConfirmAnnulDoc}
+      />
+
+      <ReplaceDocumentModal
+        isOpen={Boolean(replaceTargetDoc)}
+        document={replaceTargetDoc}
+        lotCode={lot.code}
+        isSubmitting={isReplacingDoc}
+        errorMsg={replaceError}
+        onClose={() => {
+          if (!isReplacingDoc) {
+            setReplaceTargetDoc(null);
+            setReplaceError(null);
+          }
+        }}
+        onConfirm={handleConfirmReplaceDoc}
+      />
+
+      <EditDocumentMetadataModal
+        isOpen={Boolean(editMetaTargetDoc)}
+        document={editMetaTargetDoc}
+        lotCode={lot.code}
+        isSubmitting={isEditingMetaDoc}
+        errorMsg={editMetaError}
+        onClose={() => {
+          if (!isEditingMetaDoc) {
+            setEditMetaTargetDoc(null);
+            setEditMetaError(null);
+          }
+        }}
+        onConfirm={handleConfirmEditMeta}
       />
     </div>
   );

@@ -69,6 +69,14 @@ function mapBackendLotToFrontend(raw: any): Lot {
         responsible: c.responsible || c.responsableNombre || 'QA Frío',
         status: (c.status || c.estadoMedicion || 'NORMAL') as 'NORMAL' | 'WARNING' | 'CRITICAL',
         observations: c.observations || c.observaciones,
+        rectifiedAsDataEntryError: Boolean(c.rectifiedAsDataEntryError),
+        rectifiedTemperature:
+          c.rectifiedTemperature !== null && c.rectifiedTemperature !== undefined
+            ? Number(c.rectifiedTemperature)
+            : undefined,
+        rectificationReason: c.rectificationReason,
+        rectifiedBy: c.rectifiedBy,
+        rectifiedAt: c.rectifiedAt,
       }))
     : [];
 
@@ -88,6 +96,13 @@ function mapBackendLotToFrontend(raw: any): Lot {
           version: d.version ?? 1,
           sha256: d.sha256,
           active: d.active ?? true,
+          documentStatus: d.documentStatus || (d.active === false ? 'SUPERSEDED' : 'ACTIVE'),
+          annulledReason: d.annulledReason || undefined,
+          annulledBy: d.annulledBy || undefined,
+          annulledRole: d.annulledRole || undefined,
+          annulledAt: d.annulledAt || undefined,
+          lockVersion: d.lockVersion ?? 0,
+          operationalDownloadAllowed: d.operationalDownloadAllowed ?? (d.documentStatus !== 'ANNULLED' && hasPhysical),
           hasPhysicalFile: hasPhysical,
           availabilityStatus: d.availabilityStatus || (hasPhysical ? 'UNCHECKED' : 'UNAVAILABLE'),
           integrityStatus:
@@ -153,6 +168,9 @@ function mapBackendLotToFrontend(raw: any): Lot {
     qa: raw.qa || undefined,
     qaInspections: raw.qaInspections || [],
     coldChainLogs,
+    coldChainIncidents: Array.isArray(raw.coldChainIncidents) ? raw.coldChainIncidents : [],
+    coldChainSummary: raw.coldChainSummary || undefined,
+    thermalProfile: raw.thermalProfile || raw.coldChainSummary?.thermalProfile || undefined,
     documents,
     validation: raw.validation || undefined,
     certificationId: raw.certificationId || (status === 'IN_CERTIFICATION' || status === 'CERTIFIED' || status === 'READY_FOR_DISPATCH' || status === 'DISPATCHED' ? id : undefined),

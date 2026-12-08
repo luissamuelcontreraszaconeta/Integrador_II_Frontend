@@ -3,6 +3,7 @@ import { Lot } from '../../types/lot';
 import { Button } from '../ui/Button';
 import { AlertCard } from '../ui/AlertCard';
 import { evaluateRequiredCertificationDocuments } from '../../utils/documentStatus';
+import { getColdChainEvaluation } from '../../utils/coldChainStatus';
 import { CheckCircle2, XCircle, ShieldCheck, Send, BellRing } from 'lucide-react';
 
 interface ValidationChecklistProps {
@@ -22,8 +23,8 @@ export const ValidationChecklist: React.FC<ValidationChecklistProps> = ({
 }) => {
   const hasProdInfo = Boolean(lot.production && lot.production.productName && lot.production.quantity > 0);
   const hasQAConforme = Boolean(lot.qa && lot.qa.organolepticResult === 'CONFORME');
-  const hasColdChainNormal =
-    lot.coldChainLogs.length > 0 && !lot.coldChainLogs.some((c) => c.status === 'CRITICAL');
+  const coldEval = getColdChainEvaluation(lot);
+  const hasColdChainNormal = coldEval.compliant;
   const docEval = evaluateRequiredCertificationDocuments(lot.documents);
   const hasDocs = docEval.compliant;
 
@@ -43,13 +44,9 @@ export const ValidationChecklist: React.FC<ValidationChecklistProps> = ({
         : 'Sin inspección organoléptica registrada',
     },
     {
-      label: 'Cadena de frío con lecturas normales (< -18°C)',
+      label: `Cadena de frío conforme (óptimo ≤ ${coldEval.optimalMax}°C)`,
       status: hasColdChainNormal,
-      detail: hasColdChainNormal
-        ? `${lot.coldChainLogs.length} lecturas registradas. Temperatura media apta.`
-        : lot.coldChainLogs.length === 0
-        ? 'Sin registros manuales de temperatura'
-        : 'Alerta: Lectura térmica superior a -18°C',
+      detail: coldEval.detail,
     },
     {
       label: 'Documentos obligatorios (Declaración Jurada + Ticket de Pesaje)',

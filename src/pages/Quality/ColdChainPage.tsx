@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLots } from '../../context/LotContext';
+import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../../components/layout/PageHeader';
 import { Select } from '../../components/ui/Select';
 import { Input } from '../../components/ui/Input';
@@ -9,9 +10,26 @@ import { ColdChainGraph } from '../../components/lots/ColdChainGraph';
 import { coldChainApiService } from '../../services/qualityService';
 import { IncidentErrorPanel } from '../../components/support/IncidentErrorPanel';
 import { ApiError } from '../../services/apiClient';
-import { ColdChainIncident, ThermalProfile } from '../../types/quality';
+import {
+  ColdChainIncident,
+  ColdChainIncidentCategory,
+  ColdChainQaDisposition,
+  ColdChainSummary,
+  ThermalProfile,
+} from '../../types/quality';
 import { parseTemperatureInput, sanitizeDecimalInput } from '../../utils/numericInput';
-import { Thermometer, Plus, Send, AlertTriangle, ShieldCheck, CheckCircle2, Clock, Info } from 'lucide-react';
+import {
+  Thermometer,
+  Plus,
+  Send,
+  AlertTriangle,
+  ShieldCheck,
+  CheckCircle2,
+  Clock,
+  Info,
+  XCircle,
+  ClipboardCheck,
+} from 'lucide-react';
 
 interface ColdChainPageProps {
   onNavigate: (path: string) => void;
@@ -19,6 +37,9 @@ interface ColdChainPageProps {
 
 export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
   const { lots, addColdChainLog, refreshData } = useLots();
+  const { currentUser } = useAuth();
+  const canEvaluateQa = Boolean(currentUser?.permissions?.includes('COLD_CHAIN_QA_EVALUATE'));
+
   const [selectedLotId, setSelectedLotId] = useState<string>(lots[0]?.id || '');
   const [tempInput, setTempInput] = useState<string>('');
   const [tempValidationError, setTempValidationError] = useState<string | null>(null);
@@ -27,16 +48,39 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
   const [obs, setObs] = useState('Auditoría térmica de rutina');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Thermal Profile & Incidents
+  // Thermal Profile, Summary & Incidents
   const [thermalProfile, setThermalProfile] = useState<ThermalProfile | null>(null);
+  const [coldSummary, setColdSummary] = useState<ColdChainSummary | null>(null);
   const [incidents, setIncidents] = useState<ColdChainIncident[]>([]);
+
+  // Modal 1: Subsanación / Rectificación técnica (RESOLVED -> PENDING QA)
   const [selectedIncident, setSelectedIncident] = useState<ColdChainIncident | null>(null);
   const [isResolveModalOpen, setIsResolveModalOpen] = useState(false);
+  const [incidentCategory, setIncidentCategory] = useState<ColdChainIncidentCategory>('THERMAL_DEVIATION');
+  const [rectifiedTempInput, setRectifiedTempInput] = useState('');
   const [techJustification, setTechJustification] = useState('');
-  const [actionsTaken, setActionsTaken] = useState('Re-estabilización en túnel de congelación y verificación con termómetro patrón.');
+  const [actionsTaken, setActionsTaken] = useState(
+    'Re-estabilización en túnel de congelación y verificación con termómetro patrón.'
+  );
   const [resolveError, setResolveError] = useState<string | null>(null);
   const [isResolving, setIsResolving] = useState(false);
-  const [coldError, setColdError] = useState<{ message: string; status?: number; code?: string; reqId?: string; action?: string } | null>(null);
+
+  // Modal 2: Evaluación QA Explícita (FAVORABLE | DESFAVORABLE)
+  const [qaIncident, setQaIncident] = useState<ColdChainIncident | null>(null);
+  const [isQaModalOpen, setIsQaModalOpen] = useState(false);
+  const [qaDisposition, setQaDisposition] = useState<'FAVORABLE' | 'DESFAVORABLE'>('FAVORABLE');
+  const [qaNotes, setQaNotes] = useState('');
+  const [rejectLotOnUnfavorable, setRejectLotOnUnfavorable] = useState(false);
+  const [qaError, setQaError] = useState<string | null>(null);
+  const [isEvaluatingQa, setIsEvaluatingQa] = useState(false);
+
+  const [coldError, setColdError] = useState<{
+    message: string;
+    status?: number;
+    code?: string;
+    reqId?: string;
+    action?: string;
+  } | null>(null);
 
   const selectedLot = lots.find((l) => l.id === selectedLotId) || lots[0];
 
@@ -54,14 +98,16 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
 
   const loadThermalData = async (lotId: string) => {
     try {
-      const [profile, incs] = await Promise.all([
+      const [profile, incs, summary] = await Promise.all([
         coldChainApiService.getThermalProfile(lotId),
         coldChainApiService.getIncidentsByLotId(lotId),
+        coldChainApiService.getSummaryByLotId(lotId),
       ]);
       setThermalProfile(profile);
       setIncidents(incs || []);
+      setColdSummary(summary || null);
     } catch {
-      // Fallback
+      // Fallback to LotDTO fields if available
     }
   };
 
@@ -99,7 +145,10 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
 
   const handleOpenResolveModal = (incident: ColdChainIncident) => {
     setSelectedIncident(incident);
+    setIncidentCategory('THERMAL_DEVIATION');
+    setRectifiedTempInput('');
     setTechJustification('');
+    setActionsTaken('Re-estabilización en túnel de congelación y verificación con termómetro patrón.');
     setResolveError(null);
     setIsResolveModalOpen(true);
   };
@@ -112,31 +161,107 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
       return;
     }
 
+    let rectifiedTemp: number | undefined;
+    if (incidentCategory === 'DATA_ENTRY_ERROR') {
+      const parsed = parseTemperatureInput(rectifiedTempInput);
+      if (!parsed.valid || parsed.value === undefined) {
+        setResolveError('Debe ingresar la temperatura real verificada para rectificar el error de digitación.');
+        return;
+      }
+      rectifiedTemp = parsed.value;
+    }
+
     setIsResolving(true);
     setResolveError(null);
     try {
       await coldChainApiService.resolveIncident(selectedIncident.id, {
         technicalJustification: techJustification.trim(),
         actionsTaken: actionsTaken.trim(),
-        observations: 'Subsanación técnica formal completada por inspector QA.',
+        observations:
+          incidentCategory === 'DATA_ENTRY_ERROR'
+            ? 'Rectificación auditable de error de digitación (pendiente evaluación QA).'
+            : 'Subsanación técnica registrada (pendiente evaluación QA).',
+        incidentCategory,
+        ...(rectifiedTemp !== undefined ? { rectifiedTemperature: rectifiedTemp } : {}),
       });
       setIsResolveModalOpen(false);
       await loadThermalData(selectedLot.id);
       if (refreshData) await refreshData();
     } catch (err: any) {
-      setResolveError(err.message || 'Error al resolver la incidencia.');
+      setResolveError(err.message || 'Error al registrar la subsanación.');
     } finally {
       setIsResolving(false);
     }
   };
 
+  const handleOpenQaModal = (incident: ColdChainIncident) => {
+    setQaIncident(incident);
+    setQaDisposition('FAVORABLE');
+    setQaNotes('');
+    setRejectLotOnUnfavorable(false);
+    setQaError(null);
+    setIsQaModalOpen(true);
+  };
+
+  const handleQaEvaluate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!qaIncident) return;
+    if (qaNotes.trim().length < 15) {
+      setQaError('El sustento de evaluación QA debe contener al menos 15 caracteres descriptivos.');
+      return;
+    }
+
+    setIsEvaluatingQa(true);
+    setQaError(null);
+    try {
+      await coldChainApiService.evaluateIncidentByQa(qaIncident.id, {
+        disposition: qaDisposition,
+        evaluationNotes: qaNotes.trim(),
+        rejectLot: qaDisposition === 'DESFAVORABLE' ? rejectLotOnUnfavorable : false,
+      });
+      setIsQaModalOpen(false);
+      await loadThermalData(selectedLot.id);
+      if (refreshData) await refreshData();
+    } catch (err: any) {
+      setQaError(err.message || 'Error al emitir evaluación QA.');
+    } finally {
+      setIsEvaluatingQa(false);
+    }
+  };
+
   const activeIncidents = incidents.filter((i) => i.status === 'ACTIVE' || i.status === 'UNDER_REVIEW');
+  const pendingQaIncidents = incidents.filter(
+    (i) => i.status === 'RESOLVED' && (!i.qaDisposition || i.qaDisposition === 'PENDING')
+  );
+  const effectiveSummary = coldSummary || selectedLot?.coldChainSummary;
+
+  const renderQaBadge = (disp?: ColdChainQaDisposition) => {
+    if (disp === 'FAVORABLE') {
+      return (
+        <span className="px-2 py-0.5 rounded text-[10px] uppercase font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+          QA FAVORABLE
+        </span>
+      );
+    }
+    if (disp === 'DESFAVORABLE') {
+      return (
+        <span className="px-2 py-0.5 rounded text-[10px] uppercase font-bold bg-rose-100 text-rose-800 border border-rose-200">
+          QA DESFAVORABLE
+        </span>
+      );
+    }
+    return (
+      <span className="px-2 py-0.5 rounded text-[10px] uppercase font-bold bg-amber-100 text-amber-800 border border-amber-200">
+        PENDIENTE EVALUACIÓN QA
+      </span>
+    );
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Control Centralizado de Cadena de Frío"
-        subtitle="Vigilancia normativa de temperatura por perfil paramétrico de especie y gestión de incidencias"
+        subtitle="Vigilancia normativa de temperatura por perfil de especie, subsanaciones y evaluación QA estricta"
         breadcrumbs={[
           { label: 'Inicio', onClick: () => onNavigate('/dashboard') },
           { label: 'QualityTrac', onClick: () => onNavigate('/quality') },
@@ -184,14 +309,12 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
             </div>
             <div>
               <div className="font-bold text-slate-800">
-                Perfil:{' '}
-                <span className="text-[#0F6CBD] font-mono">
-                  {thermalProfile.conservationType}
-                </span>{' '}
-                ({thermalProfile.normativeReference})
+                Perfil: <span className="text-[#0F6CBD] font-mono">{thermalProfile.conservationType}</span> (
+                {thermalProfile.normativeReference})
               </div>
               <div className="text-slate-500 text-[11px]">
-                Rango Óptimo: [{thermalProfile.optimalMin}°C a {thermalProfile.optimalMax}°C] | Límite Crítico: &gt; {thermalProfile.criticalMax}°C
+                Rango Óptimo: [{thermalProfile.optimalMin}°C a {thermalProfile.optimalMax}°C] | Límite Crítico: &gt;{' '}
+                {thermalProfile.criticalMax}°C
               </div>
             </div>
           </div>
@@ -200,18 +323,19 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
 
       {/* Active Incidents Alert Banner */}
       {activeIncidents.length > 0 && (
-        <div className="bg-rose-50 border border-rose-300 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-pulse">
+        <div className="bg-rose-50 border border-rose-300 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-rose-500 text-white rounded-lg">
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
               <h4 className="text-sm font-bold text-rose-900">
-                ALERTA DE CADENA DE FRÍO ACTIVA ({activeIncidents.length} Desviación Pendiente)
+                DESVIACIÓN TÉRMICA ACTIVA ({activeIncidents.length} Pendiente de Subsanación)
               </h4>
               <p className="text-xs text-rose-700 mt-0.5">
-                El lote registra una lectura crítica de {activeIncidents[0].temperatureRead}°C (Límite:{' '}
-                {activeIncidents[0].temperatureLimit}°C). El avance a Certificación / Despacho está bloqueado preventivamente.
+                El lote registra una lectura crítica de {activeIncidents[0].temperatureRead}°C (Límite crítico:{' '}
+                {activeIncidents[0].temperatureLimit}°C). Registre subsanación técnica o rectificación auditable y luego
+                emita la evaluación explícita de QA.
               </p>
             </div>
           </div>
@@ -221,15 +345,49 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
             onClick={() => handleOpenResolveModal(activeIncidents[0])}
             icon={<ShieldCheck className="w-4 h-4" />}
           >
-            Subsanar Incidencia (QA)
+            Registrar Subsanación / Rectificación
           </Button>
+        </div>
+      )}
+
+      {/* Pending QA Evaluation Banner (Strict Option 2) */}
+      {activeIncidents.length === 0 && pendingQaIncidents.length > 0 && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-amber-500 text-white rounded-lg">
+              <ClipboardCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-amber-950">
+                SUBSANACIÓN REGISTRADA — PENDIENTE DE EVALUACIÓN QA ({pendingQaIncidents.length})
+              </h4>
+              <p className="text-xs text-amber-800 mt-0.5">
+                El estado RESOLVED por sí solo no habilita certificación ni despacho. Un inspector QA autorizado debe
+                evaluar explícitamente cada incidencia antes de restablecer la conformidad térmica.
+              </p>
+            </div>
+          </div>
+          {canEvaluateQa && (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => handleOpenQaModal(pendingQaIncidents[0])}
+              icon={<ClipboardCheck className="w-4 h-4" />}
+            >
+              Evaluar Conformidad QA
+            </Button>
+          )}
         </div>
       )}
 
       {selectedLot && (
         <div className="space-y-6">
-          {/* Temperature Chart */}
-          <ColdChainGraph logs={selectedLot.coldChainLogs} />
+          {/* Temperature Chart (Cronológico ASC + Fuente Única de Verdad) */}
+          <ColdChainGraph
+            logs={selectedLot.coldChainLogs}
+            summary={effectiveSummary}
+            thermalProfile={thermalProfile}
+          />
 
           {/* Form + History Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -306,7 +464,7 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
             <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-6">
               <div>
                 <h4 className="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-3">
-                  Historial de Lecturas Térmicas ({selectedLot.code})
+                  Historial Inmutable de Lecturas Térmicas ({selectedLot.code})
                 </h4>
 
                 {selectedLot.coldChainLogs.length === 0 ? (
@@ -317,7 +475,7 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
                       <thead className="bg-slate-50 text-slate-600 uppercase font-semibold border-b border-slate-200">
                         <tr>
                           <th className="p-3">Fecha y Hora</th>
-                          <th className="p-3">T° Leída</th>
+                          <th className="p-3">T° Original</th>
                           <th className="p-3">Cámara / Ubicación</th>
                           <th className="p-3">Responsable</th>
                           <th className="p-3">Estado</th>
@@ -326,8 +484,17 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
                       <tbody className="divide-y divide-slate-100">
                         {selectedLot.coldChainLogs.map((log) => (
                           <tr key={log.id} className="hover:bg-slate-50/70">
-                            <td className="p-3 font-mono">{new Date(log.recordedAt).toLocaleDateString()} {log.time}</td>
-                            <td className="p-3 font-bold font-mono text-[#0F6CBD] text-sm">{log.temperature}°C</td>
+                            <td className="p-3 font-mono">
+                              {new Date(log.recordedAt).toLocaleDateString()} {log.time}
+                            </td>
+                            <td className="p-3">
+                              <span className="font-bold font-mono text-[#0F6CBD] text-sm">{log.temperature}°C</span>
+                              {log.rectifiedAsDataEntryError && log.rectifiedTemperature !== undefined && (
+                                <span className="block text-[10px] font-semibold text-sky-700 mt-0.5">
+                                  Rectificado (error digitación): {log.rectifiedTemperature}°C
+                                </span>
+                              )}
+                            </td>
                             <td className="p-3">{log.location}</td>
                             <td className="p-3">{log.responsible}</td>
                             <td className="p-3">
@@ -351,55 +518,103 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
                 )}
               </div>
 
-              {/* Incidents History */}
+              {/* Incidents History with Explicit QA Evaluation */}
               {incidents.length > 0 && (
                 <div className="border-t border-slate-200 pt-5">
                   <h4 className="text-sm font-bold uppercase tracking-wider text-slate-900 border-b border-slate-200 pb-3 flex items-center justify-between">
-                    <span>Incidencias Térmicas y Subsanaciones QA</span>
+                    <span>Incidencias Térmicas, Subsanaciones y Evaluación QA</span>
                     <span className="text-xs font-normal text-slate-500 font-mono">Total: {incidents.length}</span>
                   </h4>
                   <div className="space-y-3 mt-3">
-                    {incidents.map((inc) => (
-                      <div
-                        key={inc.id}
-                        className={`p-3.5 rounded-lg border text-xs ${
-                          inc.status === 'RESOLVED'
-                            ? 'bg-emerald-50/40 border-emerald-200'
-                            : 'bg-rose-50/40 border-rose-200'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between font-bold">
-                          <div className="flex items-center gap-2">
-                            {inc.status === 'RESOLVED' ? (
-                              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                            ) : (
-                              <Clock className="w-4 h-4 text-rose-600" />
-                            )}
-                            <span>
-                              Desviación {inc.temperatureRead}°C (Límite: {inc.temperatureLimit}°C) — {inc.conservationType}
-                            </span>
+                    {incidents.map((inc) => {
+                      const isPendingQa =
+                        inc.status === 'RESOLVED' && (!inc.qaDisposition || inc.qaDisposition === 'PENDING');
+                      const isFavorable = inc.qaDisposition === 'FAVORABLE';
+                      const isUnfavorable = inc.qaDisposition === 'DESFAVORABLE';
+
+                      return (
+                        <div
+                          key={inc.id}
+                          className={`p-3.5 rounded-lg border text-xs ${
+                            isFavorable
+                              ? 'bg-emerald-50/40 border-emerald-200'
+                              : isPendingQa
+                              ? 'bg-amber-50/40 border-amber-200'
+                              : 'bg-rose-50/40 border-rose-200'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                            <div className="flex items-center gap-2">
+                              {isFavorable ? (
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                              ) : isUnfavorable ? (
+                                <XCircle className="w-4 h-4 text-rose-600" />
+                              ) : (
+                                <Clock className="w-4 h-4 text-amber-600" />
+                              )}
+                              <span>
+                                {inc.incidentCategory === 'DATA_ENTRY_ERROR'
+                                  ? `Error de digitación rectificado (${inc.temperatureRead}°C → ${inc.rectifiedTemperature}°C)`
+                                  : `Desviación ${inc.temperatureRead}°C (Límite crítico: ${inc.temperatureLimit}°C)`}{' '}
+                                — {inc.conservationType}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold ${
+                                  inc.status === 'RESOLVED'
+                                    ? 'bg-slate-100 text-slate-800 border border-slate-200'
+                                    : 'bg-rose-100 text-rose-800'
+                                }`}
+                              >
+                                {inc.status}
+                              </span>
+                              {inc.status === 'RESOLVED' && renderQaBadge(inc.qaDisposition)}
+                            </div>
                           </div>
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold ${
-                              inc.status === 'RESOLVED'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-rose-100 text-rose-800'
-                            }`}
-                          >
-                            {inc.status}
-                          </span>
+
+                          {inc.technicalJustification && (
+                            <p className="mt-1.5 text-slate-700 italic">
+                              <span className="font-semibold not-italic text-slate-900">Subsanación:</span>{' '}
+                              {inc.technicalJustification}
+                            </p>
+                          )}
+
+                          {inc.qaEvaluationNotes && (
+                            <p className="mt-1 text-slate-700">
+                              <span className="font-semibold text-slate-900">Evaluación QA ({inc.qaEvaluatedBy}):</span>{' '}
+                              {inc.qaEvaluationNotes}
+                            </p>
+                          )}
+
+                          <div className="mt-2.5 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+                            <span>Reportado: {new Date(inc.createdAt).toLocaleString()}</span>
+                            <div className="flex items-center gap-2">
+                              {inc.resolvedBy && <span>Subsanado por: {inc.resolvedBy}</span>}
+                              {(inc.status === 'ACTIVE' || inc.status === 'UNDER_REVIEW') && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleOpenResolveModal(inc)}
+                                >
+                                  Subsanar / Rectificar
+                                </Button>
+                              )}
+                              {isPendingQa && canEvaluateQa && (
+                                <Button
+                                  variant="teal"
+                                  size="sm"
+                                  onClick={() => handleOpenQaModal(inc)}
+                                  icon={<ClipboardCheck className="w-3.5 h-3.5" />}
+                                >
+                                  Evaluar QA
+                                </Button>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        {inc.technicalJustification && (
-                          <p className="mt-1.5 text-slate-700 italic">
-                            <span className="font-semibold not-italic text-slate-900">Subsanación:</span> {inc.technicalJustification}
-                          </p>
-                        )}
-                        <div className="mt-2 text-[11px] text-slate-500 flex items-center justify-between">
-                          <span>Reportado: {new Date(inc.createdAt).toLocaleString()}</span>
-                          {inc.resolvedBy && <span>Resuelto por: {inc.resolvedBy}</span>}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -408,19 +623,24 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* QA Resolve Incident Modal */}
+      {/* Modal 1: Subsanación Técnica / Rectificación de Digitación */}
       {isResolveModalOpen && selectedIncident && (
         <Modal
           isOpen={isResolveModalOpen}
           onClose={() => setIsResolveModalOpen(false)}
-          title="Dictamen Técnico de Subsanación de Cadena de Frío (QA)"
+          title="Registro de Subsanación Técnica / Rectificación (Paso 1 de 2)"
         >
           <form onSubmit={handleResolveIncident} className="space-y-4">
-            <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs text-slate-700">
-              <div className="font-bold text-slate-900 mb-1">Datos de la Desviación:</div>
-              <div>Lote: <span className="font-mono font-bold text-[#0F6CBD]">{selectedLot.code}</span></div>
-              <div>Temperatura Crítica: <span className="font-bold text-rose-600">{selectedIncident.temperatureRead}°C</span></div>
-              <div>Límite Normativo: <span className="font-bold">{selectedIncident.temperatureLimit}°C</span></div>
+            <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs text-slate-700 space-y-1">
+              <div className="font-bold text-slate-900">Datos de la Incidencia:</div>
+              <div>
+                Lote: <span className="font-mono font-bold text-[#0F6CBD]">{selectedLot.code}</span> | T° Original:{' '}
+                <span className="font-bold text-rose-600">{selectedIncident.temperatureRead}°C</span> (Límite:{' '}
+                {selectedIncident.temperatureLimit}°C)
+              </div>
+              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 mt-1">
+                Regla estricta: El estado RESOLVED registra la subsanación pero queda <strong>pendiente de evaluación explícita QA</strong> antes de habilitar certificación o despacho.
+              </div>
             </div>
 
             {resolveError && (
@@ -429,15 +649,38 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
               </div>
             )}
 
+            <Select
+              label="Tipo de Clasificación *"
+              value={incidentCategory}
+              onChange={(e) => setIncidentCategory(e.target.value as ColdChainIncidentCategory)}
+              options={[
+                { value: 'THERMAL_DEVIATION', label: 'Desviación térmica real (requiere lectura NORMAL posterior)' },
+                { value: 'DATA_ENTRY_ERROR', label: 'Error de digitación (preserva lectura original y registra rectificación)' },
+              ]}
+            />
+
+            {incidentCategory === 'DATA_ENTRY_ERROR' && (
+              <Input
+                label="Temperatura Real Verificada (°C) *"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ej. -20.5"
+                required
+                value={rectifiedTempInput}
+                onChange={(e) => setRectifiedTempInput(sanitizeDecimalInput(e.target.value, true))}
+                helperText="La lectura original permanecerá inmutable en auditoría."
+              />
+            )}
+
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">
-                Justificación Técnica de Subsanación (Mínimo 15 caracteres) *
+                Justificación Técnica (Mínimo 15 caracteres) *
               </label>
               <textarea
                 required
                 className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0F6CBD]/20 focus:border-[#0F6CBD]"
                 rows={3}
-                placeholder="Detalle la causa técnica de la fluctuación y la verificación organoléptica de inocuidad..."
+                placeholder="Detalle causa raíz, evidencia verificada en termógrafo patrón o acciones correctivas realizadas..."
                 value={techJustification}
                 onChange={(e) => setTechJustification(e.target.value)}
               />
@@ -450,22 +693,89 @@ export const ColdChainPage: React.FC<ColdChainPageProps> = ({ onNavigate }) => {
             />
 
             <div className="flex justify-end gap-3 pt-2">
-              <Button
-                variant="outline"
-                size="md"
-                type="button"
-                onClick={() => setIsResolveModalOpen(false)}
-              >
+              <Button variant="outline" size="md" type="button" onClick={() => setIsResolveModalOpen(false)}>
+                Cancelar
+              </Button>
+              <Button variant="primary" size="md" type="submit" isLoading={isResolving} icon={<ShieldCheck className="w-4 h-4" />}>
+                Registrar Subsanación
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* Modal 2: Evaluación Explícita por QA Autorizado */}
+      {isQaModalOpen && qaIncident && (
+        <Modal
+          isOpen={isQaModalOpen}
+          onClose={() => setIsQaModalOpen(false)}
+          title="Evaluación Explícita de Conformidad Térmica (QA Autorizado)"
+        >
+          <form onSubmit={handleQaEvaluate} className="space-y-4">
+            <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs text-slate-700 space-y-1">
+              <div>
+                Lote: <span className="font-mono font-bold text-[#0F6CBD]">{selectedLot.code}</span> | Incidencia #{qaIncident.id}
+              </div>
+              <div>
+                Lectura original: <span className="font-bold text-rose-600">{qaIncident.temperatureRead}°C</span> | Categoría:{' '}
+                <span className="font-mono font-semibold">{qaIncident.incidentCategory || 'THERMAL_DEVIATION'}</span>
+              </div>
+              {qaIncident.technicalJustification && (
+                <div className="italic text-slate-600">Subsanación: {qaIncident.technicalJustification}</div>
+              )}
+            </div>
+
+            {qaError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg">{qaError}</div>
+            )}
+
+            <Select
+              label="Dictamen Sanitario QA *"
+              value={qaDisposition}
+              onChange={(e) => setQaDisposition(e.target.value as 'FAVORABLE' | 'DESFAVORABLE')}
+              options={[
+                { value: 'FAVORABLE', label: 'FAVORABLE — Producto inocuo y cadena de frío estabilizada' },
+                { value: 'DESFAVORABLE', label: 'DESFAVORABLE — Mantener bloqueo sanitario del lote' },
+              ]}
+            />
+
+            {qaDisposition === 'DESFAVORABLE' && (
+              <label className="flex items-center gap-2 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg p-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rejectLotOnUnfavorable}
+                  onChange={(e) => setRejectLotOnUnfavorable(e.target.checked)}
+                />
+                <span>Marcar rechazo definitivo del lote (estado REJECTED) por compromiso irreversible de inocuidad.</span>
+              </label>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1">
+                Sustento de Evaluación QA (Mínimo 15 caracteres) *
+              </label>
+              <textarea
+                required
+                className="w-full bg-white border border-slate-300 rounded-lg p-2.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0F6CBD]/20 focus:border-[#0F6CBD]"
+                rows={3}
+                placeholder="Documente la evaluación sanitaria QA, verificación de temperatura estabilizada y decisión sobre inocuidad..."
+                value={qaNotes}
+                onChange={(e) => setQaNotes(e.target.value)}
+              />
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <Button variant="outline" size="md" type="button" onClick={() => setIsQaModalOpen(false)}>
                 Cancelar
               </Button>
               <Button
-                variant="primary"
+                variant={qaDisposition === 'FAVORABLE' ? 'teal' : 'danger'}
                 size="md"
                 type="submit"
-                isLoading={isResolving}
-                icon={<ShieldCheck className="w-4 h-4" />}
+                isLoading={isEvaluatingQa}
+                icon={<ClipboardCheck className="w-4 h-4" />}
               >
-                Aprobar Subsanación Técnica
+                Confirmar Evaluación QA ({qaDisposition})
               </Button>
             </div>
           </form>

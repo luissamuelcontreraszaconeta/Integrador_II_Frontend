@@ -1,6 +1,7 @@
 import {
   DocumentAvailabilityStatus,
   DocumentIntegrityStatus,
+  DocumentLifecycleStatus,
   LotDocument,
 } from '../types/lot';
 
@@ -11,6 +12,8 @@ export interface DocumentStatusBadgeMeta {
 }
 
 export interface ResolvedDocumentStatus {
+  lifecycle: DocumentLifecycleStatus;
+  lifecycleBadge: DocumentStatusBadgeMeta;
   availability: DocumentAvailabilityStatus;
   integrity: DocumentIntegrityStatus;
   availabilityBadge: DocumentStatusBadgeMeta;
@@ -18,20 +21,58 @@ export interface ResolvedDocumentStatus {
   canDownload: boolean;
   canVerify: boolean;
   canRegularize: boolean;
+  canAnnul: boolean;
+}
+
+export function getDocumentLifecycleStatus(
+  doc: Pick<LotDocument, 'documentStatus' | 'active'>
+): DocumentLifecycleStatus {
+  if (doc.documentStatus === 'ANNULLED') return 'ANNULLED';
+  if (doc.documentStatus === 'SUPERSEDED' || doc.active === false) return 'SUPERSEDED';
+  return 'ACTIVE';
 }
 
 /**
- * Resuelve los estados semánticos de disponibilidad e integridad de un documento (OBS-RC3-01).
- * Nunca presenta un hash registrado en metadatos como integridad verificada en verde
- * sin verificación real contra el contenido binario.
+ * Resuelve los estados semánticos de ciclo de vida documental (OBS-RC4-01)
+ * e independientemente la disponibilidad física e integridad del archivo (OBS-RC3-01).
+ * Nunca confunde estado documental (ACTIVE/SUPERSEDED/ANNULLED) con disponibilidad física/integridad.
  */
 export function resolveDocumentStatus(
-  doc: Pick<LotDocument, 'hasPhysicalFile' | 'sha256' | 'availabilityStatus' | 'integrityStatus'>,
+  doc: Pick<
+    LotDocument,
+    'hasPhysicalFile' | 'sha256' | 'availabilityStatus' | 'integrityStatus' | 'documentStatus' | 'active' | 'operationalDownloadAllowed'
+  >,
   override?: {
     availabilityStatus?: DocumentAvailabilityStatus;
     integrityStatus?: DocumentIntegrityStatus;
   }
 ): ResolvedDocumentStatus {
+  const lifecycle = getDocumentLifecycleStatus(doc);
+  let lifecycleBadge: DocumentStatusBadgeMeta;
+  switch (lifecycle) {
+    case 'ANNULLED':
+      lifecycleBadge = {
+        label: 'Documento anulado',
+        tone: 'rose',
+        title: 'Anulado lógicamente; excluido de requisitos P0 y de descargas operativas ordinarias.',
+      };
+      break;
+    case 'SUPERSEDED':
+      lifecycleBadge = {
+        label: 'Versión reemplazada',
+        tone: 'slate',
+        title: 'Reemplazado por una versión más reciente; conservado en el historial inmutable.',
+      };
+      break;
+    case 'ACTIVE':
+    default:
+      lifecycleBadge = {
+        label: 'Vigente',
+        tone: 'emerald',
+        title: 'Versión operativa vigente del documento en el expediente.',
+      };
+      break;
+  }
   const availability: DocumentAvailabilityStatus =
     override?.availabilityStatus ??
     doc.availabilityStatus ??
@@ -120,14 +161,20 @@ export function resolveDocumentStatus(
       break;
   }
 
+  const isAnnulled = lifecycle === 'ANNULLED';
+  const operationalDownloadBlocked = isAnnulled || doc.operationalDownloadAllowed === false;
+
   return {
+    lifecycle,
+    lifecycleBadge,
     availability,
     integrity,
     availabilityBadge,
     integrityBadge,
-    canDownload: availability !== 'UNAVAILABLE' && integrity !== 'COMPROMISED',
+    canDownload: !operationalDownloadBlocked && availability !== 'UNAVAILABLE' && integrity !== 'COMPROMISED',
     canVerify: Boolean(doc.hasPhysicalFile) && availability !== 'UNAVAILABLE',
-    canRegularize: availability === 'UNAVAILABLE' || integrity === 'COMPROMISED',
+    canRegularize: !isAnnulled && (availability === 'UNAVAILABLE' || integrity === 'COMPROMISED'),
+    canAnnul: lifecycle === 'ACTIVE',
   };
 }
 
@@ -153,10 +200,12 @@ export interface MandatoryDocumentsEvaluation {
 export function evaluateRequiredCertificationDocuments(
   documents: Pick<
     LotDocument,
-    'type' | 'active' | 'hasPhysicalFile' | 'sha256' | 'availabilityStatus' | 'integrityStatus'
+    'type' | 'active' | 'documentStatus' | 'hasPhysicalFile' | 'sha256' | 'availabilityStatus' | 'integrityStatus'
   >[]
 ): MandatoryDocumentsEvaluation {
-  const activeDocs = (documents || []).filter((d) => d.active !== false);
+  const activeDocs = (documents || []).filter(
+    (d) => d.active !== false && getDocumentLifecycleStatus(d) === 'ACTIVE'
+  );
   let storageTemporarilyUnavailable = false;
   const missingOrInvalidLabels: string[] = [];
 

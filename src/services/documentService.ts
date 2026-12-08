@@ -4,12 +4,14 @@ import { authService } from '../auth/auth.service';
 import {
   DocumentAvailabilityStatus,
   DocumentIntegrityStatus,
+  DocumentLifecycleStatus,
   LotDocument,
 } from '../types/lot';
 
 export interface DocumentVerificationResult {
   documentId: number;
   name: string;
+  documentStatus?: DocumentLifecycleStatus;
   availabilityStatus: DocumentAvailabilityStatus;
   integrityStatus: DocumentIntegrityStatus;
   registeredSha256?: string | null;
@@ -46,10 +48,27 @@ export const DOCUMENT_TYPE_OPTIONS = [
 ] as const;
 
 export const documentService = {
-  uploadLotDocument: async (lotId: string | number, file: File, tipo: string): Promise<LotDocument> => {
+  uploadLotDocument: async (
+    lotId: string | number,
+    file: File,
+    tipo: string,
+    options?: { replace?: boolean; replacementReason?: string; expectedDocumentId?: string | number; expectedLockVersion?: number }
+  ): Promise<LotDocument> => {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('tipo', tipo);
+    if (options?.replace) {
+      formData.append('replace', 'true');
+    }
+    if (options?.replacementReason) {
+      formData.append('replacementReason', options.replacementReason.trim());
+    }
+    if (options?.expectedDocumentId !== undefined) {
+      formData.append('expectedDocumentId', String(options.expectedDocumentId));
+    }
+    if (options?.expectedLockVersion !== undefined) {
+      formData.append('expectedLockVersion', String(options.expectedLockVersion));
+    }
 
     const raw = await apiRequest<any>(`/documents/lot/${lotId}/upload`, {
       method: 'POST',
@@ -69,9 +88,89 @@ export const documentService = {
       version: raw.version ?? 1,
       sha256: raw.sha256,
       active: raw.active ?? true,
+      documentStatus: raw.documentStatus || 'ACTIVE',
+      annulledReason: raw.annulledReason || undefined,
+      annulledBy: raw.annulledBy || undefined,
+      annulledRole: raw.annulledRole || undefined,
+      annulledAt: raw.annulledAt || undefined,
+      lockVersion: raw.lockVersion ?? 0,
+      operationalDownloadAllowed: raw.operationalDownloadAllowed ?? true,
       hasPhysicalFile: Boolean(raw.hasPhysicalFile ?? true),
       availabilityStatus: raw.availabilityStatus || 'UNCHECKED',
       integrityStatus: raw.integrityStatus || (raw.sha256 ? 'UNCHECKED' : 'UNAVAILABLE'),
+    };
+  },
+
+  updateLotDocumentMetadata: async (
+    docId: string | number,
+    payload: { name: string; reason: string; expectedLockVersion?: number }
+  ): Promise<LotDocument> => {
+    const raw = await apiRequest<any>(`/documents/${docId}/metadata`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: payload.name.trim(),
+        reason: payload.reason.trim(),
+        ...(payload.expectedLockVersion !== undefined ? { expectedLockVersion: payload.expectedLockVersion } : {}),
+      }),
+    });
+
+    return {
+      id: String(raw.id ?? docId),
+      name: raw.name || payload.name,
+      type: raw.type || 'DECLARACION_JURADA',
+      uploadedAt: raw.uploadedAt || '',
+      uploadedBy: raw.uploadedBy || '',
+      fileUrl: raw.fileUrl || '',
+      downloadUrl: raw.downloadUrl || undefined,
+      size: raw.size || 'Sin archivo',
+      required: Boolean(raw.required),
+      version: raw.version ?? 1,
+      sha256: raw.sha256,
+      active: raw.active ?? true,
+      documentStatus: raw.documentStatus || 'ACTIVE',
+      lockVersion: raw.lockVersion ?? 0,
+      operationalDownloadAllowed: raw.operationalDownloadAllowed ?? true,
+      hasPhysicalFile: Boolean(raw.hasPhysicalFile),
+      availabilityStatus: raw.availabilityStatus || 'UNCHECKED',
+      integrityStatus: raw.integrityStatus || 'UNCHECKED',
+    };
+  },
+
+  annulLotDocument: async (
+    docId: string | number,
+    payload: { reason: string; expectedLockVersion?: number }
+  ): Promise<LotDocument> => {
+    const raw = await apiRequest<any>(`/documents/${docId}/annul`, {
+      method: 'POST',
+      body: JSON.stringify({
+        reason: payload.reason.trim(),
+        ...(payload.expectedLockVersion !== undefined ? { expectedLockVersion: payload.expectedLockVersion } : {}),
+      }),
+    });
+
+    return {
+      id: String(raw.id ?? docId),
+      name: raw.name || 'Documento.pdf',
+      type: raw.type || 'DECLARACION_JURADA',
+      uploadedAt: raw.uploadedAt || '',
+      uploadedBy: raw.uploadedBy || '',
+      fileUrl: raw.fileUrl || '',
+      downloadUrl: undefined,
+      size: raw.size || 'Sin archivo',
+      required: Boolean(raw.required),
+      version: raw.version ?? 1,
+      sha256: raw.sha256,
+      active: false,
+      documentStatus: raw.documentStatus || 'ANNULLED',
+      annulledReason: raw.annulledReason,
+      annulledBy: raw.annulledBy,
+      annulledRole: raw.annulledRole,
+      annulledAt: raw.annulledAt,
+      lockVersion: raw.lockVersion ?? 0,
+      operationalDownloadAllowed: false,
+      hasPhysicalFile: Boolean(raw.hasPhysicalFile),
+      availabilityStatus: raw.availabilityStatus || 'UNCHECKED',
+      integrityStatus: raw.integrityStatus || 'UNCHECKED',
     };
   },
 

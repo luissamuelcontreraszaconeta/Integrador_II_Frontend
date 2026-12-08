@@ -1,5 +1,9 @@
 import { apiRequest } from './apiClient';
 import { API_BASE_URL } from './apiConfig';
+import type {
+  SupportAttachmentItem,
+  SupportAttachmentVisibility,
+} from '../types/incident';
 import {
   ServiceCatalogCode,
   ServiceRequestApprovalStatus,
@@ -52,6 +56,8 @@ export interface BackendServiceRequestDTO {
   attachmentSize?: number | null;
   hasAttachment?: boolean;
   jiraAttachmentSynced?: boolean | null;
+  attachments?: SupportAttachmentItem[];
+  attachmentsPendingSyncCount?: number;
   createdAt: string;
   updatedAt: string;
   slaTarget: string;
@@ -179,8 +185,10 @@ export function mapBackendDtoToRecord(
     ...(dto.attachmentOriginalName
       ? { attachmentName: dto.attachmentOriginalName }
       : {}),
-    hasAttachment: Boolean(dto.hasAttachment),
+    hasAttachment: Boolean(dto.hasAttachment || (dto.attachments && dto.attachments.length > 0)),
     jiraAttachmentSynced: Boolean(dto.jiraAttachmentSynced),
+    attachments: Array.isArray(dto.attachments) ? dto.attachments : [],
+    attachmentsPendingSyncCount: dto.attachmentsPendingSyncCount ?? 0,
     submittedFields: buildSubmittedFieldsFromDto(dto),
     comments: Array.isArray(dto.comments) ? dto.comments : [],
   };
@@ -211,41 +219,13 @@ export interface CreateServiceRequestInput {
   relatedLotCode?: string;
   attachmentName?: string;
   attachmentFile?: File | null;
+  attachmentFiles?: File[];
+  attachmentVisibility?: SupportAttachmentVisibility;
   submittedFields: ServiceRequestSubmittedField[];
   requesterName: string;
   requesterEmail: string;
   requesterRole: string;
   requesterArea: string;
-}
-
-async function uploadServiceRequestAttachment(
-  serviceRequestId: number,
-  file: File
-): Promise<BackendServiceRequestDTO> {
-  const token = localStorage.getItem('exportrace_jwt_token');
-  const formData = new FormData();
-  formData.append('file', file);
-
-  const headers: Record<string, string> = {};
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-
-  const response = await fetch(
-    `${API_BASE_URL}/service-requests/${serviceRequestId}/attachment`,
-    {
-      method: 'POST',
-      credentials: 'include',
-      headers,
-      body: formData,
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Error al adjuntar archivo (HTTP ${response.status})`);
-  }
-
-  return (await response.json()) as BackendServiceRequestDTO;
 }
 
 export const serviceRequestService = {
@@ -332,25 +312,101 @@ export const serviceRequestService = {
     setIfNonEmpty('requiredPermissions', input.requiredPermissions);
     setIfNonEmpty('reason', input.reason);
 
-    let createdDto = await apiRequest<BackendServiceRequestDTO>(
-      '/service-requests',
-      {
+    const files =
+      input.attachmentFiles && input.attachmentFiles.length > 0
+        ? input.attachmentFiles
+        : input.attachmentFile
+          ? [input.attachmentFile]
+          : [];
+
+    let createdDto: BackendServiceRequestDTO;
+    if (files.length > 0) {
+      const formData = new FormData();
+      formData.append(
+        'request',
+        new Blob([JSON.stringify(payload)], { type: 'application/json' })
+      );
+      files.forEach((f) => formData.append('files', f));
+      if (input.attachmentVisibility) {
+        formData.append('visibility', input.attachmentVisibility);
+      }
+      createdDto = await apiRequest<BackendServiceRequestDTO>('/service-requests', {
+        method: 'POST',
+        body: formData,
+      });
+    } else {
+      createdDto = await apiRequest<BackendServiceRequestDTO>('/service-requests', {
         method: 'POST',
         body: JSON.stringify(payload),
-      }
-    );
-
-    if (input.attachmentFile && createdDto && createdDto.id) {
-      try {
-        createdDto = await uploadServiceRequestAttachment(
-          createdDto.id,
-          input.attachmentFile
-        );
-      } catch {
-        // La solicitud principal ya quedó registrada y sincronizada; no bloquear por adjunto opcional
-      }
+      });
     }
 
     return mapBackendDtoToRecord(createdDto);
+  },
+
+  /**
+   * POST /api/service-requests/{id}/attachments
+   */
+  uploadAttachments: async (
+    id: string | number,
+    files: File[],
+    visibility?: SupportAttachmentVisibility
+  ): Promise<ServiceRequestRecord> => {
+    const formData = new FormData();
+    files.forEach((f) => formData.append('files', f));
+    if (visibility) {
+      formData.append('visibility', visibility);
+    }
+    const dto = await apiRequest<BackendServiceRequestDTO>(
+      `/service-requests/${id}/attachments`,
+      {
+        method: 'POST',
+        body: formData,
+      }
+    );
+    return mapBackendDtoToRecord(dto);
+  },
+
+  /**
+   * GET /api/service-requests/{id}/attachments/{attachmentId}/download (o legacy /attachment)
+   */
+  downloadAttachment: async (
+    id: string | number,
+    fallbackFilename = 'adjunto-solicitud.pdf',
+    attachmentId?: number
+  ): Promise<void> => {
+    const token = localStorage.getItem('exportrace_jwt_token');
+    const path = attachmentId
+      ? `${API_BASE_URL}/service-requests/${id}/attachments/${attachmentId}/download`
+      : `${API_BASE_URL}/service-requests/${id}/attachment`;
+    const response = await fetch(path, {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      throw new Error(`No se pudo descargar el adjunto (HTTP ${response.status}).`);
+    }
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = fallbackFilename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(objectUrl);
+  },
+
+  /**
+   * POST /api/admin/service-requests/{id}/retry-sync
+   */
+  retrySync: async (id: string | number): Promise<ServiceRequestRecord> => {
+    const dto = await apiRequest<BackendServiceRequestDTO>(
+      `/admin/service-requests/${id}/retry-sync`,
+      {
+        method: 'POST',
+      }
+    );
+    return mapBackendDtoToRecord(dto);
   },
 };

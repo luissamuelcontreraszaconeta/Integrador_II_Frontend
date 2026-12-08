@@ -1,3 +1,5 @@
+import { ColdChainIncident, ColdChainSummary, ThermalProfile } from './quality';
+
 export type LotStatus = 
   | 'REGISTERED'
   | 'UNDER_QA_INSPECTION'
@@ -68,11 +70,16 @@ export interface ColdChainRecord {
   id: string;
   recordedAt: string;
   time: string;
-  temperature: number; // in Celsius, e.g. -18.5
+  temperature: number; // in Celsius, e.g. -18.5 (inmutable)
   location: string; // e.g. 'Cámara 02 - Paita'
   responsible: string;
   status: 'NORMAL' | 'WARNING' | 'CRITICAL';
   observations?: string;
+  rectifiedAsDataEntryError?: boolean;
+  rectifiedTemperature?: number;
+  rectificationReason?: string;
+  rectifiedBy?: string;
+  rectifiedAt?: string;
 }
 
 export interface ValidationItem {
@@ -89,6 +96,8 @@ export interface ValidationResult {
   items: ValidationItem[];
   observations: string[];
 }
+
+export type DocumentLifecycleStatus = 'ACTIVE' | 'SUPERSEDED' | 'ANNULLED';
 
 export type DocumentAvailabilityStatus =
   | 'AVAILABLE'
@@ -119,6 +128,13 @@ export interface LotDocument {
   hasPhysicalFile?: boolean;
   availabilityStatus?: DocumentAvailabilityStatus;
   integrityStatus?: DocumentIntegrityStatus;
+  documentStatus?: DocumentLifecycleStatus;
+  annulledReason?: string;
+  annulledBy?: string;
+  annulledRole?: string;
+  annulledAt?: string;
+  lockVersion?: number;
+  operationalDownloadAllowed?: boolean;
 }
 
 export interface Lot {
@@ -135,6 +151,9 @@ export interface Lot {
   qa?: QAInspection;
   qaInspections?: QAInspection[];
   coldChainLogs: ColdChainRecord[];
+  coldChainIncidents?: ColdChainIncident[];
+  coldChainSummary?: ColdChainSummary;
+  thermalProfile?: ThermalProfile;
   documents: LotDocument[];
   validation?: ValidationResult;
   

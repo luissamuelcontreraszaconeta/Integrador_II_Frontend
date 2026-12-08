@@ -149,3 +149,73 @@ describe('OBS-RC3-02 (Opción A) — Regla documental P0 (DECLARACION_JURADA + T
     expect(res.hasTicketPesaje).toBe(true);
   });
 });
+
+describe('OBS-RC4-01 (Bloque A2) — Anulación lógica documental y separación de estados', () => {
+  const validDj = {
+    type: 'DECLARACION_JURADA',
+    active: true,
+    documentStatus: 'ACTIVE' as const,
+    hasPhysicalFile: true,
+    sha256: '19e912d2dd3c3e299641c35d30cf3e924daa32a47c3ba14a551585762c4a6334',
+    availabilityStatus: 'AVAILABLE' as const,
+    integrityStatus: 'VERIFIED' as const,
+  };
+  const validTp = {
+    type: 'TICKET_PESAJE',
+    active: true,
+    documentStatus: 'ACTIVE' as const,
+    hasPhysicalFile: true,
+    sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    availabilityStatus: 'AVAILABLE' as const,
+    integrityStatus: 'VERIFIED' as const,
+  };
+
+  it('excluye documentos ANNULLED de requisitos P0 aunque conserven archivo disponible e íntegro', () => {
+    const annulledDj = {
+      ...validDj,
+      active: false,
+      documentStatus: 'ANNULLED' as const,
+      operationalDownloadAllowed: false,
+    };
+
+    const evalRes = evaluateRequiredCertificationDocuments([annulledDj, validTp]);
+    expect(evalRes.compliant).toBe(false);
+    expect(evalRes.hasDeclaracionJurada).toBe(false);
+    expect(evalRes.hasTicketPesaje).toBe(true);
+  });
+
+  it('bloquea descarga operativa de documentos ANNULLED manteniendo independiente su disponibilidad física', () => {
+    const resolved = resolveDocumentStatus({
+      hasPhysicalFile: true,
+      sha256: '19e912d2dd3c3e299641c35d30cf3e924daa32a47c3ba14a551585762c4a6334',
+      documentStatus: 'ANNULLED',
+      active: false,
+      operationalDownloadAllowed: false,
+      availabilityStatus: 'AVAILABLE',
+      integrityStatus: 'VERIFIED',
+    });
+
+    expect(resolved.lifecycle).toBe('ANNULLED');
+    expect(resolved.lifecycleBadge.label).toBe('Documento anulado');
+    expect(resolved.availability).toBe('AVAILABLE');
+    expect(resolved.integrity).toBe('VERIFIED');
+    expect(resolved.canDownload).toBe(false);
+    expect(resolved.canAnnul).toBe(false);
+  });
+
+  it('diferencia ACTIVE, SUPERSEDED y ANNULLED y conserva STORAGE_UNAVAILABLE sin confundirlo con ANNULLED', () => {
+    const superseded = resolveDocumentStatus({
+      hasPhysicalFile: true,
+      sha256: '19e912d2dd3c3e299641c35d30cf3e924daa32a47c3ba14a551585762c4a6334',
+      documentStatus: 'SUPERSEDED',
+      active: false,
+      availabilityStatus: 'STORAGE_UNAVAILABLE',
+      integrityStatus: 'STORAGE_UNAVAILABLE',
+    });
+
+    expect(superseded.lifecycle).toBe('SUPERSEDED');
+    expect(superseded.lifecycleBadge.label).toBe('Versión reemplazada');
+    expect(superseded.availability).toBe('STORAGE_UNAVAILABLE');
+    expect(superseded.canAnnul).toBe(false);
+  });
+});

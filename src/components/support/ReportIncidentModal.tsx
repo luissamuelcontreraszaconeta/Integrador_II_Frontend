@@ -298,7 +298,7 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
   const [impact, setImpact] = useState<IncidentImpact | ''>('');
   const [workContinuity, setWorkContinuity] = useState<WorkContinuity | ''>('');
   const [relatedLotId, setRelatedLotId] = useState<string>('');
-  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [attachmentFiles, setAttachmentFiles] = useState<File[]>([]);
   const [attachmentPreviewUrl, setAttachmentPreviewUrl] = useState<string | null>(null);
   const [isCapturingView, setIsCapturingView] = useState(false);
   const [copiedTechDetails, setCopiedTechDetails] = useState(false);
@@ -319,7 +319,7 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
       setFieldErrors({});
       setGeneralError(null);
       setCreatedIncident(null);
-      setAttachmentFile(null);
+      setAttachmentFiles([]);
       setAttachmentPreviewUrl(null);
       setCopiedTechDetails(false);
       isSubmittingRef.current = false;
@@ -394,23 +394,35 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
   }, [attachmentPreviewUrl]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const maxBytes = 5 * 1024 * 1024;
-    if (file.size > maxBytes) {
-      setGeneralError('El archivo o captura adjunta no debe superar los 5 MB.');
+    const selected = e.target.files ? Array.from(e.target.files) : [];
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+    if (selected.length === 0) return;
+    if (attachmentFiles.length + selected.length > 5) {
+      setGeneralError('Puedes adjuntar como máximo 5 evidencias por incidencia.');
       return;
     }
+    for (const file of selected) {
+      const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+      const maxBytes = isPdf ? 15 * 1024 * 1024 : 5 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        setGeneralError(
+          isPdf
+            ? `El archivo PDF "${file.name}" supera el límite de 15 MB.`
+            : `La imagen "${file.name}" supera el límite de 5 MB.`
+        );
+        return;
+      }
+    }
     setGeneralError(null);
-    setAttachmentFile(file);
+    const merged = [...attachmentFiles, ...selected];
+    setAttachmentFiles(merged);
+    const firstImg = merged.find((f) => f.type.startsWith('image/'));
     if (attachmentPreviewUrl) {
       URL.revokeObjectURL(attachmentPreviewUrl);
     }
-    if (file.type.startsWith('image/')) {
-      setAttachmentPreviewUrl(URL.createObjectURL(file));
-    } else {
-      setAttachmentPreviewUrl(null);
-    }
+    setAttachmentPreviewUrl(firstImg ? URL.createObjectURL(firstImg) : null);
   };
 
   const handleCaptureCurrentView = async () => {
@@ -434,7 +446,11 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
         errorMessage: contextualData?.sanitizedErrorMessage || description,
       });
 
-      setAttachmentFile(file);
+      if (attachmentFiles.length >= 5) {
+        setGeneralError('Ya alcanzaste el máximo de 5 evidencias por incidencia.');
+        return;
+      }
+      setAttachmentFiles((prev) => [...prev, file]);
       if (attachmentPreviewUrl) {
         URL.revokeObjectURL(attachmentPreviewUrl);
       }
@@ -446,12 +462,14 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
     }
   };
 
-  const handleRemoveAttachment = () => {
-    setAttachmentFile(null);
+  const handleRemoveAttachment = (indexToRemove: number) => {
+    const next = attachmentFiles.filter((_, idx) => idx !== indexToRemove);
+    setAttachmentFiles(next);
     if (attachmentPreviewUrl) {
       URL.revokeObjectURL(attachmentPreviewUrl);
-      setAttachmentPreviewUrl(null);
     }
+    const firstImg = next.find((f) => f.type.startsWith('image/'));
+    setAttachmentPreviewUrl(firstImg ? URL.createObjectURL(firstImg) : null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -556,7 +574,7 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
         savedAt: new Date().toISOString(),
       });
 
-      const created = await incidentService.createIncident(payload, attachmentFile, idempotencyKeyRef.current);
+      const created = await incidentService.createIncident(payload, attachmentFiles, idempotencyKeyRef.current);
       clearSafeIncidentDraft();
       setCreatedIncident(created);
       setSubmitState('SUCCESS');
@@ -1134,11 +1152,12 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
             {/* Captura de Vista Actual / Adjunto Manual */}
             <div>
               <span className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
-                Evidencia / Captura <span className="text-slate-400 font-normal">(Opcional)</span>
+                Evidencias / Capturas <span className="text-slate-400 font-normal">(Opcional · máx. 5)</span>
               </span>
               <input
                 ref={fileInputRef}
                 type="file"
+                multiple
                 accept="image/png,image/jpeg,image/webp,application/pdf"
                 className="hidden"
                 onChange={handleFileChange}
@@ -1150,7 +1169,7 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
                   size="sm"
                   onClick={handleCaptureCurrentView}
                   isLoading={isCapturingView}
-                  disabled={submitState === 'SUBMITTING'}
+                  disabled={submitState === 'SUBMITTING' || attachmentFiles.length >= 5}
                   icon={<Camera className="w-3.5 h-3.5 text-[#0F6CBD]" />}
                 >
                   Capturar vista actual
@@ -1159,44 +1178,51 @@ export const ReportIncidentModal: React.FC<ReportIncidentModalProps> = ({
                   type="button"
                   variant="secondary"
                   size="sm"
-                  disabled={submitState === 'SUBMITTING'}
+                  disabled={submitState === 'SUBMITTING' || attachmentFiles.length >= 5}
                   onClick={() => fileInputRef.current?.click()}
                   icon={<Upload className="w-3.5 h-3.5" />}
                 >
-                  Adjuntar archivo
+                  Adjuntar archivos ({attachmentFiles.length}/5)
                 </Button>
               </div>
             </div>
           </div>
 
-          {/* Vista previa de captura/adjunto */}
-          {attachmentFile && (
-            <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {attachmentPreviewUrl ? (
-                  <img
-                    src={attachmentPreviewUrl}
-                    alt="Vista previa de captura"
-                    className="w-12 h-9 object-cover rounded border border-slate-300 shrink-0"
-                  />
-                ) : (
-                  <FileText className="w-5 h-5 text-[#0F6CBD] shrink-0" />
-                )}
-                <div className="min-w-0">
-                  <p className="font-semibold text-slate-800 truncate">{attachmentFile.name}</p>
-                  <p className="text-[10px] text-slate-500">
-                    {(attachmentFile.size / 1024).toFixed(1)} KB • Se adjuntará al ticket de soporte
-                  </p>
+          {/* Vista previa de capturas/adjuntos */}
+          {attachmentFiles.length > 0 && (
+            <div className="space-y-2">
+              {attachmentFiles.map((file, idx) => (
+                <div
+                  key={`${file.name}-${idx}`}
+                  className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {idx === 0 && attachmentPreviewUrl && file.type.startsWith('image/') ? (
+                      <img
+                        src={attachmentPreviewUrl}
+                        alt="Vista previa de captura"
+                        className="w-12 h-9 object-cover rounded border border-slate-300 shrink-0"
+                      />
+                    ) : (
+                      <FileText className="w-5 h-5 text-[#0F6CBD] shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-slate-800 truncate">{file.name}</p>
+                      <p className="text-[10px] text-slate-500">
+                        {(file.size / 1024).toFixed(1)} KB • Se almacenará en privado y se sincronizará con Jira
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveAttachment(idx)}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
+                    title="Quitar adjunto"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleRemoveAttachment}
-                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50"
-                title="Quitar adjunto"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              ))}
             </div>
           )}
 
